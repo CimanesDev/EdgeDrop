@@ -12,19 +12,27 @@ api.onNotice((offer) => {
   current = offer;
   sending(false);
   const link = Boolean(offer.link);
+  const text = Boolean(offer.text);
   const many = offer.count > 1;
-  el('noticeTitle').textContent = link ? `Link from ${offer.sender}` : many ? `${offer.count} files from ${offer.sender}` : `File from ${offer.sender}`;
+  el('noticeTitle').textContent = text ? `Text from ${offer.sender}` : link ? `Link from ${offer.sender}` : many ? `${offer.count} files from ${offer.sender}` : `File from ${offer.sender}`;
   el('noticeName').textContent = offer.name;
-  el('noticeMeta').textContent = link ? (offer.url || '') : `${readableSize(offer.size)} · wants to send you ${many ? 'these' : 'this'}`;
-  el('acceptNotice').textContent = link ? 'Open link' : many ? 'Accept all' : 'Accept & save';
-  el('declineNotice').textContent = link ? 'Dismiss' : 'Decline';
-  document.body.dataset.kind = link ? 'link' : 'file';
+  el('noticeMeta').textContent = text ? 'Copy it from Fling.' : link ? (offer.url || '') : `${readableSize(offer.size)} · wants to send you ${many ? 'these' : 'this'}`;
+  el('acceptNotice').textContent = text ? 'Show in Fling' : link ? 'Open link' : many ? 'Accept all' : 'Accept & save';
+  el('declineNotice').textContent = link || text ? 'Dismiss' : 'Decline';
+  el('review').hidden = text;
+  document.body.dataset.kind = text ? 'text' : link ? 'link' : 'file';
   el('noticeStatus').textContent = '';
-  showThumbnail(el('noticeImage'), el('noticeType'), link ? { ...offer, name: 'link.url' } : offer);
+  showThumbnail(el('noticeImage'), el('noticeType'), link ? { ...offer, name: 'link.url' } : text ? { ...offer, name: 'note.txt' } : offer);
 });
 
 function respond(accept) {
   if (!current) return;
+  if (current.text) {
+    current = null;
+    if (accept) void api.showHome().catch(console.error);
+    else void api.dismissNotice().catch(console.error);
+    return;
+  }
   if (current.link) {
     const url = current.url;
     current = null;

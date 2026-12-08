@@ -63,6 +63,12 @@
       </div>
     </section>
 
+    <section class="update-card" id="updateCard" hidden aria-live="polite">
+      <p class="update-title" id="updateTitle">A new Fling is ready</p>
+      <p class="update-meta" id="updateMeta"></p>
+      <div class="update-actions"><button class="primary" id="updateInstall">Update</button><button class="text-btn" id="updateLater">Later</button></div>
+    </section>
+
     <details class="app-menu" id="appMenu">
       <summary aria-label="App menu"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/></svg></summary>
       <div class="menu-pop">
@@ -249,7 +255,7 @@
           <article class="slot link-slot" id="linkCard" hidden>
             <div class="thumb"><span class="file-mark" data-kind="link"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/></svg></span></div>
             <div class="slot-main">
-              <p class="slot-kicker"><span class="tag" data-tone="ok">Link</span><span id="linkFrom"></span></p>
+              <p class="slot-kicker"><span class="tag" data-tone="ok" id="linkTag">Link</span><span id="linkFrom"></span></p>
               <strong id="linkTitle" class="slot-name"></strong>
               <p id="linkUrl" class="slot-meta" translate="no"></p>
             </div>
@@ -302,7 +308,7 @@
         <button data-kind="audio" aria-pressed="false">Audio</button>
         <button data-kind="doc" aria-pressed="false">Documents</button>
         <button data-kind="other" aria-pressed="false">Other</button>
-        <button data-kind="link" aria-pressed="false">Links</button>
+        <button data-kind="link" aria-pressed="false">Links &amp; text</button>
       </div>
       <label class="sr-only" for="filterFrom">Filter by sender</label>
       <select id="filterFrom" class="filter-select" hidden></select>
@@ -334,16 +340,22 @@
     <label class="toggle"><span><b>Minimal screen edge</b><small>Show a thin orange line along the edge instead of name cards.</small></span><input type="checkbox" id="settingMinimalEdge" role="switch"></label>
     <label class="toggle"><span><b>Accept files automatically</b><small>Files from people in your session save without asking. Links always just appear.</small></span><input type="checkbox" id="settingAutoAccept" role="switch"></label>
     <label class="toggle"><span><b>Keep Fling in the system tray</b><small>Minimizing or closing hides Fling next to the clock instead of the taskbar. Click the tray icon to bring it back.</small></span><input type="checkbox" id="settingTray" role="switch"></label>
+    <label class="toggle"><span><b>Check for updates</b><small>Fling looks for a new version on GitHub when it starts and installs it only when you say so. Updates are checked against Fling’s signing key.</small></span><input type="checkbox" id="settingUpdates" role="switch"></label>
+    <p class="settings-foot"><span id="versionLabel">Fling</span><button type="button" class="text-btn" id="checkNow">Check now</button></p>
   </form>
 </dialog>
 
-<dialog id="linkDialog" class="settings-dialog" aria-labelledby="linkDialogTitle">
+<dialog id="linkDialog" class="settings-dialog share-dialog" aria-labelledby="linkDialogTitle">
   <form method="dialog" id="linkForm">
-    <header><h2 id="linkDialogTitle">Send a link</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
-    <div class="field"><label for="linkInput">Web address</label>
-      <input id="linkInput" type="url" name="url" placeholder="https://…" autocomplete="off" spellcheck="false" required></div>
-    <p class="hint">Tip: you can also drag a link, or the icon beside a browser’s address bar, onto someone or off the screen edge.</p>
-    <div class="dialog-actions"><button class="secondary" value="cancel" formnovalidate>Cancel</button><button class="primary" value="send" id="linkSend">Send link</button></div>
+    <header><h2 id="linkDialogTitle">Send</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
+    <div class="share-image" id="shareImage" hidden>
+      <img id="shareImagePreview" alt="The image you copied">
+      <label class="share-pick"><input type="checkbox" id="shareImageOn" checked> Send the copied image</label>
+    </div>
+    <div class="field"><label for="linkInput" id="shareTextLabel">A link or some text</label>
+      <textarea id="linkInput" name="text" rows="4" maxlength="10000" placeholder="Paste a link, a note, some code…" spellcheck="false"></textarea></div>
+    <p class="hint" id="shareHint">Tip: you can also drag a link, or the icon beside a browser’s address bar, onto someone or off the screen edge.</p>
+    <div class="dialog-actions"><button class="secondary" value="cancel" formnovalidate>Cancel</button><button class="primary" value="send" id="linkSend">Send</button></div>
   </form>
 </dialog>
 

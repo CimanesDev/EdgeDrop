@@ -25,11 +25,11 @@ const History = (() => {
     forFile(name) {
       for (let index = entries.length - 1; index >= 0; index--) {
         const entry = entries[index];
-        if (entry.kind === 'file' && entry.name === name) return entry;
+        if ((entry.kind === 'file' || entry.kind === 'folder') && entry.name === name) return entry;
       }
       return null;
     },
-    links() { return entries.filter((entry) => entry.kind === 'link' && entry.at > clearedAt); },
+    links() { return entries.filter((entry) => (entry.kind === 'link' || entry.kind === 'text') && entry.at > clearedAt); },
     removeLink(at) { entries = entries.filter((entry) => !(entry.kind === 'link' && entry.at === at)); save(); },
     get clearedAt() { return clearedAt; },
     /** Hide everything received so far from the app. Returns an undo function. */
@@ -47,7 +47,7 @@ const History = (() => {
 
 const Settings = (() => {
   const KEY = 'flingSettings';
-  const defaults = { edgePreview: true, minimalEdge: false, autoAccept: false, tray: false };
+  const defaults = { edgePreview: true, minimalEdge: false, autoAccept: false, tray: false, updates: true };
   let values = { ...defaults };
   try { values = { ...defaults, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
   const sync = () => window.edgeDrop?.settings?.({ edgePreview: values.edgePreview, tray: values.tray })?.catch(() => {});

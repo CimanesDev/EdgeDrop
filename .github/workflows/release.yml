@@ -39,6 +39,24 @@ jobs:
         working-directory: native
         run: cargo build --locked --release
 
+      # Optional Authenticode signing, so Windows SmartScreen knows who made Fling.
+      # Add WINDOWS_CERT_PFX (the .pfx file, base64) and WINDOWS_CERT_PASSWORD as repository
+      # secrets to turn it on. Without them the build stays unsigned.
+      - name: Code-sign Fling.exe
+        shell: pwsh
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:CERT_PFX) { Write-Host "No code-signing certificate configured; skipping."; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP 'fling.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d Fling native/target/release/edgedrop.exe
+          $code = $LASTEXITCODE
+          Remove-Item $pfx
+          exit $code
+
       - name: Package
         shell: pwsh
         run: |
@@ -47,6 +65,23 @@ jobs:
           Copy-Item README.md dist/Fling/README.md
           Compress-Archive -Path dist/Fling/* -DestinationPath dist/Fling-windows-x64.zip
           (Get-FileHash dist/Fling-windows-x64.zip -Algorithm SHA256).Hash | Out-File -Encoding ascii dist/Fling-windows-x64.zip.sha256
+
+      # Signs the zip for Fling's built-in updater, which installs only zips signed with this
+      # key. FLING_UPDATE_KEY holds the ed25519 private key in PEM form.
+      - name: Sign update
+        shell: bash
+        env:
+          UPDATE_KEY: ${{ secrets.FLING_UPDATE_KEY }}
+        run: |
+          if [ -z "$UPDATE_KEY" ]; then
+            echo "::warning::FLING_UPDATE_KEY is not set: Fling will offer this release only as a download."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/update-key.pem"
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          openssl pkeyutl -sign -rawin -inkey "$key" -in dist/Fling-windows-x64.zip | base64 -w0 > dist/Fling-windows-x64.zip.sig
+          rm -f "$key"
+          test -s dist/Fling-windows-x64.zip.sig
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,10 +96,11 @@ jobs:
           files: |
             dist/Fling-windows-x64.zip
             dist/Fling-windows-x64.zip.sha256
+            dist/Fling-windows-x64.zip.sig
           body: |
             **[Download Fling-windows-x64.zip](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Fling-windows-x64.zip)** for Windows 10 and 11 (64-bit).
 
-            1. Extract the zip and open `Fling.exe`. It isn't code-signed yet: if Windows says *Windows protected your PC*, choose **More info → Run anyway**.
+            1. Extract the zip and open `Fling.exe`. If Windows says *Windows protected your PC*, choose **More info → Run anyway**. Already have Fling 0.7 or later? It offers this update by itself.
             2. When you start a session, allow Fling through Windows Firewall on **private networks**.
             3. Everyone installs Fling on their own PC and joins the same Wi-Fi. One person starts a session; the others type the 8-digit code.
 

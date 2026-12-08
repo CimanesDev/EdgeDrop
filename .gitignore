@@ -5,3 +5,4 @@ native/target/
 native/gen/
 native/target-check/
 native/target-check2/
+native/target-qa*/
