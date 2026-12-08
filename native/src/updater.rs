@@ -32,6 +32,7 @@ pub struct Release {
 fn client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(concat!("Fling/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
         .timeout(std::time::Duration::from_secs(120))
         .build()
         .map_err(|error| error.to_string())
