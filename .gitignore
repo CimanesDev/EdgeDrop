@@ -4,3 +4,4 @@ test/desktop-run-*/
 native/target/
 native/gen/
 native/target-check/
+native/target-check2/

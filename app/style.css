@@ -644,14 +644,17 @@ body.notice { margin: 0; padding: 8px; font: 13px/1.4 var(--body); color: var(--
 .edge-line { display: none; }
 body.minimal .edge-card, body.minimal .edge-ghost { display: none; }
 body.minimal .edge-line {
-  display: block; position: absolute; top: 10px; bottom: 10px; right: 3px; width: 5px; border-radius: 99px;
+  /* Centred in each person's share of the edge, never longer than about a third of the screen. */
+  display: block; position: absolute; top: 0; bottom: 0; margin-block: auto; height: min(calc(100% - 24px), 32vh);
+  right: 3px; width: 5px; border-radius: 99px;
   background: linear-gradient(var(--orange), #ff8a3d 50%, var(--orange));
-  box-shadow: 0 0 10px rgb(255 100 20 / .55), 0 0 24px rgb(255 100 20 / .25);
+  box-shadow: 0 0 8px rgb(255 100 20 / .45);
   opacity: 0; transform: translateX(8px); transform-origin: right center;
   transition: opacity .18s var(--ease-out), transform .22s var(--ease-out), width .18s var(--ease-out), box-shadow .18s ease;
 }
 body.minimal[data-side="left"] .edge-line { right: auto; left: 3px; transform: translateX(-8px); }
-body.minimal.show .edge-line { opacity: calc(.35 + var(--p) * .4); transform: none; }
+/* Several people on one side: each gets a segment, with a clear gap; the one you would drop on stands out. */
+body.minimal.show .edge-line { opacity: calc(.3 + var(--p) * .25); transform: none; }
 body.minimal.show .edge-slot.near .edge-line { opacity: calc(.55 + var(--p) * .45); }
 body.minimal .edge-slot.hot .edge-line {
   opacity: 1; width: 8px;
