@@ -14,7 +14,7 @@
   const clamp = gsap.utils.clamp;
 
   /* ---------------- Latest version label ---------------- */
-  fetch('https://api.github.com/repos/CimanesDev/EdgeDrop/releases/latest')
+  fetch('https://api.github.com/repos/CimanesDev/Fling/releases/latest')
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => { if (d && /^v\d/.test(d.tag_name)) $$('.version').forEach((v) => { v.textContent = d.tag_name; }); })
     .catch(() => {});
@@ -236,74 +236,78 @@
     });
   }
 
-  /* ---------------- Story ---------------- */
-  const steps = $$('.s-step');
-  const bar = $('.story-bar span');
-  const setStep = (i) => steps.forEach((s, j) => s.classList.toggle('is-on', j === i));
+  /* ---------------- How it works: hover a step, the laptop follows ---------------- */
+  const steps = $$('.h-step');
+  const scenes = $$('.how .scene');
+  const edge = $('.stage-edge');
+  const seCard = $('.se-card');
+  const mini = $('.scene-3 .mini-file');
+  const screenW = () => $('.lt-screen').clientWidth;
+  const HOLD = 5;
+  let current = 0;
+  let sceneTl = null;
+  let timer = null;
+  let stopped = false;   // a tap or click picks a step for good
+  let hovering = false;
+  let howVisible = false;
 
-  function storyTimeline() {
-    const tl = gsap.timeline({ defaults: { ease: 'power3.inOut' } });
-    tl.addLabel('p1')
-      .from('.scene-1 .digits span', { yPercent: 80, opacity: 0, stagger: 0.05, duration: 0.5, ease: 'back.out(2)' })
-      .to({}, { duration: 0.6 })
-      .to('.scene-1', { autoAlpha: 0, y: -24, duration: 0.5 })
-      .fromTo('.scene-2', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.5 }, '<0.15')
-      .from('.scene-2 .strip span', { scale: 0.7, opacity: 0, stagger: 0.12, duration: 0.45, ease: 'back.out(2)' }, '<0.2')
-      .addLabel('p2')
-      .to('.scene-2 .sb.primary', { scale: 0.92, duration: 0.15, yoyo: true, repeat: 1 }, '+=0.3')
-      .to({}, { duration: 0.4 })
-      .to('.scene-2', { autoAlpha: 0, y: -24, duration: 0.5 })
-      .fromTo('.scene-3', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.5 }, '<0.15')
-      .addLabel('p3')
-      .to('.scene-3 .mini-file', { x: () => $('.lt-screen').clientWidth * 0.42, rotation: 8, duration: 0.8 }, '+=0.2')
-      .fromTo('.stage-edge', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, '<0.35')
-      .fromTo('.se-card', { x: 80, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: 'back.out(1.4)' }, '<0.1')
-      .to('.scene-3 .mini-file', { x: () => $('.lt-screen').clientWidth * 0.75, opacity: 0, scale: 0.7, duration: 0.5 })
-      .to({}, { duration: 0.5 })
-      .addLabel('p4');
-    return tl;
-  }
-  function stepFromTime(tl) {
-    const t = tl.time();
-    return t >= tl.labels.p3 - 0.35 ? 2 : t >= tl.labels.p2 - 0.5 ? 1 : 0;
-  }
-
-  const mm = gsap.matchMedia();
-  mm.add({ wide: '(min-width: 981px)', motion: '(prefers-reduced-motion: no-preference)' }, (ctx) => {
-    const { wide, motion } = ctx.conditions;
-    if (!motion) return;
-    const tl = storyTimeline();
-    if (wide) {
-      tl.eventCallback('onUpdate', () => setStep(stepFromTime(tl)));
-      ScrollTrigger.create({
-        animation: tl, trigger: '.story', start: 'top top', end: '+=260%',
-        pin: '.story-pin', scrub: 0.7, invalidateOnRefresh: true,
-        snap: {
-          // Settle on a finished scene, but never pull the page back once it has left the story.
-          snapTo: (v) => {
-            if (v <= 0.001 || v >= 0.999) return v;
-            const marks = ['p1', 'p2', 'p3', 'p4'].map((l) => tl.labels[l] / tl.duration());
-            return gsap.utils.snap(marks, v);
-          },
-          duration: { min: 0.3, max: 0.8 }, ease: 'power2.inOut', delay: 0.15,
-        },
-        onUpdate: (s) => gsap.set(bar, { scaleX: 0.333 + s.progress * 0.667 }),
-      });
+  function playScene(i) {
+    if (sceneTl) sceneTl.kill();
+    gsap.set(mini, { x: 0, rotation: 0, opacity: 1, scale: 1 });
+    const tl = gsap.timeline();
+    scenes.forEach((sc, j) => { if (j !== i) tl.to(sc, { autoAlpha: 0, y: j < i ? -16 : 16, duration: 0.25, ease: 'power2.in' }, 0); });
+    tl.to(edge, { autoAlpha: 0, duration: 0.2 }, 0)
+      .fromTo(scenes[i], { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0.12);
+    if (i === 0) {
+      tl.from('.scene-1 .digits span', { yPercent: 70, opacity: 0, stagger: 0.04, duration: 0.45, ease: 'back.out(2)' }, 0.2);
+    } else if (i === 1) {
+      tl.from('.scene-2 .strip span', { scale: 0.7, opacity: 0, stagger: 0.12, duration: 0.45, ease: 'back.out(2)' }, 0.25)
+        .to('.scene-2 .sb.primary', { scale: 0.92, duration: 0.14, yoyo: true, repeat: 1 }, 1.1);
     } else {
-      tl.repeat(-1).repeatDelay(0.6).pause();
-      tl.eventCallback('onUpdate', () => { const i = stepFromTime(tl); setStep(i); gsap.set(bar, { scaleX: (i + 1) / 3 }); });
-      ScrollTrigger.create({ trigger: '.story-stage', start: 'top 85%', end: 'bottom 15%', onToggle: (s) => (s.isActive ? tl.play() : tl.pause()) });
+      tl.to(mini, { x: () => screenW() * 0.4, rotation: 8, duration: 0.8, ease: 'power3.inOut' }, 0.7)
+        .fromTo(edge, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 1.0)
+        .fromTo(seCard, { x: 80, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: 'back.out(1.4)' }, 1.05)
+        .to(mini, { x: () => screenW() * 0.75, opacity: 0, scale: 0.7, duration: 0.45, ease: 'power2.in' }, 1.6);
     }
+    sceneTl = tl;
+    if (reduce) tl.progress(1);
+  }
+
+  function runTimer() {
+    if (timer) timer.kill();
+    timer = null;
+    steps.forEach((s) => gsap.set($('.h-timer', s), { scaleX: 0 }));
+    if (stopped || reduce || hovering || !howVisible) return;
+    timer = gsap.to($('.h-timer', steps[current]), {
+      scaleX: 1, duration: HOLD, ease: 'none',
+      onComplete: () => select((current + 1) % steps.length),
+    });
+  }
+
+  function select(i) {
+    if (i !== current) {
+      current = i;
+      steps.forEach((s, j) => { s.classList.toggle('is-on', j === i); s.setAttribute('aria-selected', String(j === i)); });
+      playScene(i);
+    }
+    runTimer();
+  }
+
+  steps.forEach((step, i) => {
+    if (finePointer) step.addEventListener('pointerenter', () => select(i));
+    step.addEventListener('focus', () => select(i));
+    step.addEventListener('click', () => { stopped = true; select(i); });
+  });
+  const stepList = $('.how-steps');
+  stepList.addEventListener('pointerenter', () => { hovering = true; runTimer(); });
+  stepList.addEventListener('pointerleave', () => { hovering = false; runTimer(); });
+  ScrollTrigger.create({
+    trigger: '.how-body', start: 'top 80%', end: 'bottom 20%',
+    onEnter: () => { if (!sceneTl) playScene(current); },
+    onToggle: (s) => { howVisible = s.isActive; runTimer(); },
   });
 
-  if (reduce) {
-    // Static: show the last scene, all steps readable.
-    gsap.set('.scene-1', { autoAlpha: 0 });
-    gsap.set(['.scene-3', '.stage-edge'], { autoAlpha: 1 });
-    steps.forEach((s) => s.classList.add('is-on'));
-    gsap.set(bar, { scaleX: 1 });
-    return;
-  }
+  if (reduce) return;
 
   /* ---------------- Section headings: lines rise out of a mask ---------------- */
   $$('h2.split').forEach((h) => {
@@ -321,7 +325,8 @@
   // Hero drifts away as you scroll past it.
   gsap.to('.hero-copy', { yPercent: -18, opacity: 0.2, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true } });
   gsap.to('.playground', { y: -60, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'center center', end: 'bottom top', scrub: true } });
-  gsap.from('.story-stage', { y: 80, rotation: 2, opacity: 0, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: '.story', start: 'top 80%', once: true } });
+  gsap.from('.how-stage', { y: 60, opacity: 0, duration: 1.1, ease: 'power3.out', scrollTrigger: { trigger: '.how-body', start: 'top 85%', once: true } });
+  gsap.from('.how-steps li', { x: -24, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.08, scrollTrigger: { trigger: '.how-body', start: 'top 85%', once: true } });
 
   /* ---------------- Desk mat: a file loops between seats ---------------- */
   const mat = $('#mat');
@@ -372,7 +377,6 @@
     opacity: 1, stagger: 0.1, ease: 'none',
     scrollTrigger: { trigger: '.big-statement', start: 'top 78%', end: 'bottom 42%', scrub: true },
   });
-  gsap.from('.safety', { borderRadius: '120px 120px 0 0', ease: 'none', scrollTrigger: { trigger: '.safety', start: 'top bottom', end: 'top 30%', scrub: true } });
   gsap.from('.rules > div', { y: 40, opacity: 0, duration: 0.9, ease: 'power3.out', stagger: 0.1, scrollTrigger: { trigger: '.rules', start: 'top 88%', once: true } });
 
   /* ---------------- Small things: screenshots drift in with parallax ---------------- */
@@ -382,14 +386,13 @@
   gsap.from('.little-list li', { x: 30, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.08, scrollTrigger: { trigger: '.little-list', start: 'top 88%', once: true } });
 
   /* ---------------- Download block ---------------- */
-  gsap.fromTo('.get-inner', { scale: 0.9, borderRadius: 80 }, { scale: 1, borderRadius: 36, ease: 'none', scrollTrigger: { trigger: '.get', start: 'top bottom', end: 'top 35%', scrub: true } });
+  gsap.from('.get-inner', { y: 80, opacity: 0, duration: 1.1, ease: 'power3.out', scrollTrigger: { trigger: '.get', start: 'top 85%', once: true } });
   const getTitle = SplitText.create('.get-title', { type: 'chars', mask: 'chars' });
   gsap.from(getTitle.chars, { yPercent: 110, rotation: 8, duration: 1, ease: 'power4.out', stagger: 0.05, scrollTrigger: { trigger: '.get', start: 'top 60%', once: true } });
-  gsap.from('.get-side > *', { y: 24, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.08, scrollTrigger: { trigger: '.get', start: 'top 55%', once: true } });
   gsap.from('.get-steps li', { y: 40, opacity: 0, duration: 0.9, ease: 'power3.out', stagger: 0.1, scrollTrigger: { trigger: '.get-steps', start: 'top 92%', once: true } });
 
   /* ---------------- FAQ + footer ---------------- */
   gsap.from('.faq details', { y: 24, opacity: 0, duration: 0.7, ease: 'power3.out', stagger: 0.06, scrollTrigger: { trigger: '.faq-list', start: 'top 88%', once: true } });
   const footWord = SplitText.create('.foot-word', { type: 'chars' });
-  gsap.from(footWord.chars, { yPercent: 60, opacity: 0, ease: 'power3.out', stagger: 0.06, scrollTrigger: { trigger: '.foot', start: 'top bottom', end: 'bottom bottom', scrub: 0.6 } });
+  gsap.from(footWord.chars, { yPercent: 40, duration: 1, ease: 'power3.out', stagger: 0.05, scrollTrigger: { trigger: '.foot', start: 'top 95%', once: true } });
 })();
