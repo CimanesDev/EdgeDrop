@@ -35,7 +35,7 @@ function build() {
     copy.append(el('p', 'edge-kicker', 'Send to'), el('strong', 'edge-name', person.name));
     top.append(avatar, copy);
     card.append(top, el('p', 'edge-file'), el('p', 'edge-release', 'Let go to send. They’ll be asked to accept.'));
-    slot.append(ghost, card);
+    slot.append(ghost, card, el('span', 'edge-line'));
     return slot;
   }));
 }
@@ -107,3 +107,13 @@ edgeApi.onPreview?.((on) => {
     reset();
   }
 });
+
+// Settings → Minimal screen edge: just an orange line along the edge, no names.
+// Fling's windows share one origin, so the setting arrives through localStorage.
+function applyStyle() {
+  let minimal = false;
+  try { minimal = Boolean(JSON.parse(localStorage.getItem('flingSettings'))?.minimalEdge); } catch {}
+  document.body.classList.toggle('minimal', minimal);
+}
+addEventListener('storage', (event) => { if (event.key === 'flingSettings') applyStyle(); });
+applyStyle();
