@@ -47,7 +47,7 @@ const History = (() => {
 
 const Settings = (() => {
   const KEY = 'flingSettings';
-  const defaults = { edgePreview: true, autoAccept: false, tray: false };
+  const defaults = { edgePreview: true, minimalEdge: false, autoAccept: false, tray: false };
   let values = { ...defaults };
   try { values = { ...defaults, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
   const sync = () => window.edgeDrop?.settings?.({ edgePreview: values.edgePreview, tray: values.tray })?.catch(() => {});

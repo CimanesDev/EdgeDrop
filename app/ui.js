@@ -541,10 +541,12 @@ $('openSettings').onclick = () => {
   $('appMenu').open = false;
   $('settingEdgePreview').checked = Settings.get('edgePreview');
   $('settingAutoAccept').checked = Settings.get('autoAccept');
+  $('settingMinimalEdge').checked = Settings.get('minimalEdge');
   $('settingTray').checked = Settings.get('tray');
   $('settingsDialog').showModal();
 };
 $('settingEdgePreview').onchange = (event) => Settings.set('edgePreview', event.target.checked);
+$('settingMinimalEdge').onchange = (event) => Settings.set('minimalEdge', event.target.checked);
 $('settingAutoAccept').onchange = (event) => Settings.set('autoAccept', event.target.checked);
 $('settingTray').onchange = (event) => Settings.set('tray', event.target.checked);
 $('previewEdges').onclick = () => { $('appMenu').open = false; run(() => api.previewEdges()); };
