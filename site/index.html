@@ -46,6 +46,7 @@
     <nav class="nav-pill" aria-label="Sections">
       <a href="#how">How it works</a>
       <a href="#desk">Groups</a>
+      <a href="#new">What’s new</a>
       <a href="#safety">Safety</a>
       <a href="#faq">FAQ</a>
     </nav>
@@ -56,9 +57,9 @@
     <!-- ============ HERO ============ -->
     <section class="hero" id="top">
       <div class="hero-copy">
-        <p class="chip"><span class="chip-dot"></span>Free for Windows · <span class="version">v0.5.0</span></p>
+        <p class="chip"><span class="chip-dot"></span>Free for Windows · <span class="version">v0.6.0</span></p>
         <h1 class="hero-title"><span class="fling-word">Fling</span> files to the person <span class="nowrap">next to you<span class="edge-mark" aria-hidden="true"></span></span></h1>
-        <p class="hero-sub">Drag a file off the edge of your screen. It lands on your groupmate’s, and they choose whether to keep it.</p>
+        <p class="hero-sub">Drag a file, or a link, off the edge of your screen. It lands on your groupmate’s, and they choose whether to keep it.</p>
         <div class="hero-cta">
           <a class="btn primary download-link" href="https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>Download for Windows
@@ -168,8 +169,46 @@
       <ul class="desk-notes">
         <li><b>Late joiners welcome.</b> The invite code lasts the whole session.</li>
         <li><b>Remembered.</b> Fling keeps everyone’s seat for next time.</li>
-        <li><b>Or just drop.</b> Drop a file on someone’s card in the app.</li>
+        <li><b>Or just drop.</b> Drop files on someone’s card in the app.</li>
       </ul>
+    </section>
+
+    <!-- ============ NEW IN 0.6 ============ -->
+    <section class="extras" id="new">
+      <div class="extras-head">
+        <p class="eyebrow">New in 0.6</p>
+        <h2 class="split">More than one file.<br>More than files.</h2>
+      </div>
+      <div class="extras-grid">
+        <ul class="extras-list">
+          <li>
+            <span class="x-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/></svg></span>
+            <div><h3>Links and tabs</h3><p>Drag a link, or the little icon beside a browser’s address bar, off the edge. It shows up on their screen, one click from open.</p></div>
+          </li>
+          <li>
+            <span class="x-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="6" y="3" width="10" height="12" rx="2"/><path d="M4 6.5v8A2.5 2.5 0 0 0 6.5 17H13"/></svg></span>
+            <div><h3>A whole batch at once</h3><p>Drop up to 20 files together. They get one offer with <em>Accept all</em>, the files travel side by side, and you can start the next send while the last one is still going.</p></div>
+          </li>
+          <li>
+            <span class="x-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4 5.5h12M4 10h8M4 14.5h5"/><circle cx="15" cy="14" r="2.5"/></svg></span>
+            <div><h3>Sessions with names</h3><p>Call it “Physics lab”. Received remembers who sent what and in which session, and filters by both. <em>Clear</em> tidies the list and leaves your files where they are.</p></div>
+          </li>
+        </ul>
+        <div class="tune">
+          <div class="tune-screen" id="tuneScreen" data-minimal="false" aria-hidden="true">
+            <span class="tune-file">PDF</span>
+            <div class="tune-card"><span class="tune-avatar">A</span><div><small>Send to</small><b>Alex</b></div></div>
+            <span class="tune-line"></span>
+          </div>
+          <div class="tune-panel">
+            <p class="tune-title">Settings <span>try them</span></p>
+            <label class="tune-row"><span><b>Minimal screen edge</b><small>A thin orange line instead of name cards.</small></span><input type="checkbox" id="tuneMinimal" role="switch"></label>
+            <label class="tune-row"><span><b>Edge preview while dragging</b><small>Cards peek out as you head for the edge.</small></span><input type="checkbox" role="switch" checked></label>
+            <label class="tune-row"><span><b>Accept files automatically</b><small>For a group you trust.</small></span><input type="checkbox" role="switch"></label>
+            <label class="tune-row"><span><b>Keep Fling in the system tray</b><small>Out of the taskbar, beside the clock.</small></span><input type="checkbox" role="switch"></label>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ============ SAFETY ============ -->
@@ -179,7 +218,7 @@
       <dl class="rules">
         <div><dt>Encrypted</dt><dd>Every transfer is encrypted from end to end over your own network.</dd></div>
         <div><dt>Verified</dt><dd>The group code is made from every device’s key. Anyone sitting in the middle changes it.</dd></div>
-        <div><dt>Asked first</dt><dd>Nothing saves until the receiver accepts, and nothing opens on its own.</dd></div>
+        <div><dt>Asked first</dt><dd>Nothing saves until the receiver accepts, unless they turn on auto-accept. Nothing opens on its own.</dd></div>
         <div><dt>Contained</dt><dd>Programs and scripts are never launched from Fling.</dd></div>
       </dl>
     </section>
@@ -197,7 +236,7 @@
           <li><span>Preview first.</span> Images show a thumbnail before you accept, even with Fling minimized.</li>
           <li><span>Open it right there.</span> PDFs, photos, video, audio, text and spreadsheets open inside Fling.</li>
           <li><span>Never overwritten.</span> Two files with one name both survive.</li>
-          <li><span>Up to 100&nbsp;MB.</span> Zip a folder to send a whole project.</li>
+          <li><span>Up to 100&nbsp;MB a file.</span> Zip a folder to send a whole project.</li>
         </ol>
       </div>
     </section>
@@ -210,7 +249,7 @@
           <a class="btn white lg download-link" href="https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>Download .zip
           </a>
-          <p class="get-meta">Windows 10 &amp; 11 · 64-bit · <span class="version">v0.5.0</span> · Free</p>
+          <p class="get-meta">Windows 10 &amp; 11 · 64-bit · <span class="version">v0.6.0</span> · Free</p>
         </div>
         <ol class="get-steps">
           <li><b>1</b><h3>Unzip it</h3><p>Anywhere, like your Desktop. Nothing to install.</p></li>
@@ -226,7 +265,9 @@
       <h2>Questions,<br>answered.</h2>
       <div class="faq-list">
         <details><summary>Do we need to be on the same Wi-Fi?</summary><p>Yes, or the same wired network: a PC on a cable and a laptop on Wi-Fi from the same router is fine. Some school, office and café networks stop devices from seeing each other. If Fling can’t find the session, try a phone hotspot, or type the address shown in the host’s sidebar under Connection settings.</p></details>
-        <details><summary>Can I send a link or a browser tab?</summary><p>Not yet. Fling sends files. Links are on the list.</p></details>
+        <details><summary>Can I send a link or a browser tab?</summary><p>Yes. Drag a link, or the icon beside the browser’s address bar, onto someone or off the screen edge. You can also paste one with the link button on their card.</p></details>
+        <details><summary>Can I send several files at once?</summary><p>Yes, up to 20 in one go, and you don’t have to wait for one send to finish before starting the next.</p></details>
+        <details><summary>Can Fling stay out of my taskbar?</summary><p>Yes. Turn on <strong>Keep Fling in the system tray</strong> in Settings. Fling then hides beside the clock when you minimize or close it.</p></details>
         <details><summary>Does it work on Mac or phones?</summary><p>Not yet. Fling is Windows-only for now.</p></details>
         <details><summary>Where do received files go?</summary><p>To <code>Downloads\Fling</code>. You can pick another folder, and every file is listed in the Received tab.</p></details>
         <details><summary>Can I try it alone?</summary><p>Yes. Choose <strong>Try the one-PC demo</strong> on the start screen to open practice partners on your own PC.</p></details>
