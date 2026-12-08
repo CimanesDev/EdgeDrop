@@ -82,26 +82,6 @@ function paintAvatar(element, name) {
   element.style.setProperty('--tone', AVATAR_TONES[hashOf(name || '') % AVATAR_TONES.length]);
 }
 
-/* Verification symbols: both screens derive the same four symbols from the same code. */
-const GLYPHS = [
-  ['🦊', 'Fox'], ['🍊', 'Orange'], ['🚀', 'Rocket'], ['🐙', 'Octopus'], ['🌵', 'Cactus'], ['🎈', 'Balloon'],
-  ['🍩', 'Donut'], ['🐢', 'Turtle'], ['⚡', 'Bolt'], ['🎸', 'Guitar'], ['🌙', 'Moon'], ['🐝', 'Bee'],
-  ['🍉', 'Melon'], ['🧭', 'Compass'], ['🦉', 'Owl'], ['🎲', 'Dice'], ['🌻', 'Sunflower'], ['🐳', 'Whale'],
-  ['🍕', 'Pizza'], ['🔑', 'Key'], ['🦋', 'Butterfly'], ['⛵', 'Sailboat'], ['🍄', 'Mushroom'], ['🐧', 'Penguin'],
-  ['🎧', 'Headphones'], ['🌈', 'Rainbow'], ['🦁', 'Lion'], ['🍋', 'Lemon'], ['🧩', 'Puzzle'], ['🐸', 'Frog'],
-  ['🔥', 'Flame'], ['🎁', 'Gift'], ['🐼', 'Panda'], ['🍒', 'Cherry'], ['🛸', 'Saucer'], ['🌲', 'Pine'],
-  ['🐨', 'Koala'], ['🎯', 'Target'], ['🍪', 'Cookie'], ['🦀', 'Crab'], ['💎', 'Gem'], ['🌊', 'Wave'],
-  ['🐞', 'Ladybug'], ['🎨', 'Palette'], ['🥑', 'Avocado'], ['🦄', 'Unicorn'], ['🔔', 'Bell'], ['🍀', 'Clover'],
-  ['🐌', 'Snail'], ['🎺', 'Trumpet'], ['🍓', 'Berry'], ['🐬', 'Dolphin'], ['☂️', 'Umbrella'], ['🦒', 'Giraffe'],
-  ['🍔', 'Burger'], ['🧲', 'Magnet'], ['🐿️', 'Squirrel'], ['🌋', 'Volcano'], ['🥕', 'Carrot'], ['🦜', 'Parrot'],
-  ['🎮', 'Gamepad'], ['🍦', 'Ice cream'], ['🐘', 'Elephant'], ['⭐', 'Star']
-];
-
-function glyphsFor(code) {
-  if (!/^[0-9A-F]{8}$/i.test(code || '')) return [];
-  return code.match(/../g).map((pair) => GLYPHS[parseInt(pair, 16) % GLYPHS.length]);
-}
-
 function relativeTime(ms) {
   const diff = Date.now() - ms;
   if (diff < 60_000) return 'Just now';

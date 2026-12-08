@@ -1,4 +1,4 @@
-param([int]$AppPid, [ValidateSet('Close', 'Restore', 'Minimized')][string]$Action)
+param([int]$AppPid, [ValidateSet('Close', 'Minimize', 'Restore', 'Minimized')][string]$Action)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
@@ -19,7 +19,7 @@ public static class EdgeDropWindow {
             if (owner != pid) return true;
             var title = new System.Text.StringBuilder(256);
             GetWindowText(hwnd, title, title.Capacity);
-            if (title.ToString() != "EdgeDrop" && !title.ToString().EndsWith("Demo partner")) return true;
+            if (title.ToString() != "Fling" && !title.ToString().EndsWith("Demo partner")) return true;
             result = hwnd;
             return false;
         }, IntPtr.Zero);
@@ -31,6 +31,7 @@ $window = [EdgeDropWindow]::Find($AppPid)
 if ($window -eq [IntPtr]::Zero) { throw 'Could not find the EdgeDrop window' }
 switch ($Action) {
     'Close' { [void][EdgeDropWindow]::PostMessage($window, 16, [IntPtr]::Zero, [IntPtr]::Zero) }
+    'Minimize' { [void][EdgeDropWindow]::ShowWindow($window, 6) }
     'Restore' { [void][EdgeDropWindow]::ShowWindow($window, 9) }
     'Minimized' {
         for ($attempt = 0; $attempt -lt 25; $attempt++) {

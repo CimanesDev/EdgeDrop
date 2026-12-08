@@ -23,7 +23,6 @@ struct Client {
 }
 
 struct Room {
-    until: Instant,
     members: Vec<uuid::Uuid>,
 }
 
@@ -68,9 +67,6 @@ impl Sessions {
     }
 
     fn handle(&mut self, id: uuid::Uuid, msg: Value) {
-        let now = Instant::now();
-        self.codes
-            .retain(|_, owner| self.rooms.get(owner).is_some_and(|room| room.until > now));
         let Some(client) = self.clients.get(&id) else {
             return;
         };
@@ -133,14 +129,13 @@ impl Sessions {
                     self.rooms.insert(
                         id,
                         Room {
-                            until: now + Duration::from_secs(180),
                             members: vec![id],
                         },
                     );
                     self.clients.get_mut(&id).unwrap().room = Some(id);
                     self.send(
                         id,
-                        json!({"kind":"room", "code":code, "ttl":180000, "host":true}),
+                        json!({"kind":"room", "code":code, "host":true}),
                     );
                 } else if let Some(host) = msg["code"]
                     .as_str()
@@ -169,7 +164,7 @@ impl Sessions {
                 } else {
                     self.send(
                         id,
-                        json!({"kind":"error", "message":"That code is invalid or expired."}),
+                        json!({"kind":"error", "message":"That code is not an active session."}),
                     );
                 }
             }

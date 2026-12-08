@@ -114,58 +114,71 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
     try { await mia.page.locator('#roomCode').waitFor({ timeout: 10_000 }); }
     catch (error) { console.error(await mia.page.locator('#feedback').textContent()); throw error; }
     const code = await mia.page.locator('#roomCode').textContent();
+    if (process.env.EDGEDROP_SOLO_SCREENSHOT) {
+      await delay(900);
+      await mia.page.screenshot({ path: process.env.EDGEDROP_SOLO_SCREENSHOT });
+    }
     async function join(client) {
       await client.page.locator('#modeJoin').click();
       await client.page.locator('#code').fill(code);
       await client.page.locator('#join').click();
     }
-    async function verify(a, an, b, bn) {
-      async function select(client, partner) {
-        await client.page.waitForFunction((name) => {
-          const select = document.querySelector('#verifySelect');
-          return document.querySelector('#verifyName').textContent === name ||
-            (!select.hidden && Array.from(select.options).some((option) => option.text === name));
-        }, partner, { timeout: 15_000 });
-        if (await client.page.locator('#verifySelect').isVisible()) {
-          await client.page.locator('#verifySelect').selectOption({ label: partner });
-        }
+    // Everyone in the group compares one code; each person confirms once for all new links.
+    async function verify(clients) {
+      for (const client of clients) {
+        await client.page.waitForFunction(() => !document.querySelector('#verify').hidden &&
+          !document.querySelector('#confirm').disabled, null, { timeout: 15_000 });
       }
-      await select(a, bn);
-      await select(b, an);
-      assert.equal(await a.page.locator('#verifyCode').textContent(), await b.page.locator('#verifyCode').textContent());
-      if (process.env.EDGEDROP_VERIFY_SCREENSHOT && an === 'Mia' && bn === 'Alex') {
-        await a.page.locator('#verify').screenshot({ path: process.env.EDGEDROP_VERIFY_SCREENSHOT });
+      const codes = await Promise.all(clients.map((client) => client.page.locator('#verifyCode').textContent()));
+      assert.match(codes[0], /^[0-9A-F]{8}$/);
+      for (const code of codes) assert.equal(code, codes[0]);
+      if (process.env.EDGEDROP_VERIFY_SCREENSHOT && clients.length === 3) {
+        await delay(900);
+        await clients[0].page.screenshot({ path: process.env.EDGEDROP_VERIFY_SCREENSHOT });
       }
-      await a.page.locator('#confirm').click();
-      await b.page.locator('#confirm').click();
-      await a.page.locator('#recipient option').filter({ hasText: bn }).waitFor({ state: 'attached' });
-      await b.page.locator('#recipient option').filter({ hasText: an }).waitFor({ state: 'attached' });
+      for (const client of clients) await client.page.locator('#confirm').click();
+      for (const client of clients) {
+        await client.page.waitForFunction((count) =>
+          document.querySelectorAll('.person[data-state="ready"]').length === count, clients.length - 1, { timeout: 15_000 });
+      }
     }
     await join(alex);
-    await verify(mia, 'Mia', alex, 'Alex');
+    await verify([mia, alex]);
     await join(noor);
-    await verify(mia, 'Mia', noor, 'Noor');
-    await verify(alex, 'Alex', noor, 'Noor');
-    await mia.page.locator('#recipient').selectOption({ label: 'Noor' });
+    await verify([mia, alex, noor]);
+    // Seat Noor on Mia's right and Alex on her left.
+    const seatOf = (name) => mia.page.locator(`.person[data-name="${name}"]`)
+      .evaluate((card) => card.closest('.lane').dataset.side);
+    for (const [name, side] of [['Alex', 'left'], ['Noor', 'right']]) {
+      if (await seatOf(name) !== side) await mia.page.locator(`.person[data-name="${name}"] .person-move`).click();
+      await mia.page.waitForFunction(([n, s]) =>
+        document.querySelector(`.person[data-name="${n}"]`)?.closest('.lane').dataset.side === s, [name, side]);
+    }
     if (process.env.EDGEDROP_TEST_QA) {
       await noor.page.locator('#changeFolder').click();
       await noor.page.getByText(custom, { exact: true }).waitFor();
-      await powershell('native-window.ps1', String(noor.pid), 'Close');
+      await powershell('native-window.ps1', String(noor.pid), 'Minimize');
       await powershell('native-window.ps1', String(noor.pid), 'Minimized');
     }
-    const edge = mia.browser.contexts()[0].pages().find((p) => p.url().endsWith('/edge.html'));
-    await edge.getByText('Noor', { exact: true }).waitFor({ state: 'attached' });
-    assert.equal(await edge.locator('#edgeButton').evaluate((element) => getComputedStyle(element).opacity), '0');
+    let edge;
+    for (const page of mia.browser.contexts()[0].pages().filter((p) => p.url().endsWith('/edge.html'))) {
+      if (await page.evaluate(() => document.body.dataset.side) === 'right') edge = page;
+    }
+    assert.ok(edge, 'right edge window');
+    await edge.locator('.edge-name', { hasText: 'Noor' }).waitFor({ state: 'attached' });
+    assert.equal(await edge.locator('.edge-slot').count(), 1);
+    assert.equal(await edge.locator('.edge-card').evaluate((element) => getComputedStyle(element).opacity), '0');
     const { x, y } = await mia.page.evaluate(() => ({
       x: Math.round((screen.availLeft + screen.availWidth - 12) * devicePixelRatio),
       y: Math.round((screen.availTop + screen.availHeight / 2) * devicePixelRatio)
     }));
     const picker = process.env.EDGEDROP_TEST_PICKER;
     const qa = process.env.EDGEDROP_TEST_QA;
-    if (picker || qa) await mia.page.locator('#choose').click();
-    if (qa) await edge.locator('#edgeButton.hot').waitFor({ state: 'attached', timeout: 5_000 });
+    const sendToNoor = mia.page.locator('.person[data-name="Noor"] .person-send');
+    if (picker || qa) await sendToNoor.click();
+    if (qa) await edge.locator('.edge-slot.hot .edge-card').waitFor({ state: 'attached', timeout: 5_000 });
     if (qa && process.env.EDGEDROP_EDGE_SCREENSHOT) {
-      await edge.locator('#edgeButton.hot').screenshot({ path: process.env.EDGEDROP_EDGE_SCREENSHOT });
+      await edge.locator('.edge-slot.hot .edge-card').screenshot({ path: process.env.EDGEDROP_EDGE_SCREENSHOT });
     }
     if (!qa) {
       const helper = picker ? ['native-picker.ps1', sample] : ['native-drag.ps1', sample, path.join(root, 'drop-result'), x, y];
@@ -218,19 +231,20 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
     if (process.env.EDGEDROP_TEST_QA) {
       assert.equal(JSON.parse(await fs.readFile(path.join(root, 'profiles', 'demo-2', 'edgedrop-save-folder.json'), 'utf8')), savedFolder);
     }
-    assert.equal(await edge.locator('#edgeButton').evaluate((element) => getComputedStyle(element).opacity), '0');
+    assert.equal(await edge.locator('.edge-card').evaluate((element) => getComputedStyle(element).opacity), '0');
     if (qa) {
       await powershell('native-window.ps1', String(noor.pid), 'Minimized');
       await powershell('native-window.ps1', String(noor.pid), 'Restore');
       await noor.page.locator('#showSaved').click();
       await powershell('native-explorer.ps1', saved);
-      await mia.page.locator('#choose').click();
+      await sendToNoor.click();
       await noor.page.locator('#accept').waitFor();
       await notice.locator('#declineNotice').click();
-      await mia.page.getByText('Your partner declined or cancelled the file.', {exact:true}).waitFor();
+      await mia.page.getByText('Noor declined or cancelled the file.', {exact:true}).waitFor();
       assert.deepEqual(await fs.readdir(savedFolder), ['class-project.png']);
     }
     if (process.env.EDGEDROP_CONNECTED_SCREENSHOT) {
+      await delay(1200);
       await noor.page.screenshot({ path: process.env.EDGEDROP_CONNECTED_SCREENSHOT });
     }
   });

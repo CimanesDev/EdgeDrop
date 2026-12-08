@@ -11,7 +11,8 @@ if (window.__TAURI__) {
   window.edgeDrop = {
     native: true,
     config: () => call('config'),
-    choose: () => call('choose'),
+    choose: (recipient) => call('choose', { recipient }),
+    dropTo: (recipient) => call('drop_to', { recipient }),
     edge: (value) => call('set_edge', { value }),
     async read() {
       const payload = new Uint8Array(await call('read_file'));
@@ -46,6 +47,8 @@ if (window.__TAURI__) {
     onDrag: on('native-drag'),
     onDragPosition: on('edge-drag-position'),
     onApproach: on('edge-approach'),
+    onMainDragOver: on('main-drag-over'),
+    onMainDrop: on('main-drop'),
     onNotice: on('incoming-notice'),
     onDecision: on('offer-decision'),
     onDecisionResult: on('offer-decision-result')

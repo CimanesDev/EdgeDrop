@@ -7,12 +7,15 @@
   <title>Fling</title>
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/gsap.min.js"></script>
+  <script defer src="vendor/MotionPathPlugin.min.js"></script>
   <script defer src="bridge.js"></script>
   <script defer src="peer.js"></script>
   <script defer src="group.js"></script>
   <script defer src="file-view.js"></script>
   <script defer src="library.js"></script>
   <script defer src="ui.js"></script>
+  <script defer src="motion.js"></script>
 </head>
 <body class="app">
 <div class="app-shell">
@@ -34,11 +37,18 @@
       </button>
     </nav>
 
-    <section class="side-section group-section" aria-labelledby="groupLabel">
-      <div class="side-label"><span id="groupLabel">Group</span><span id="status" class="status" data-state="idle">Offline</span></div>
-      <div class="members" id="members" role="radiogroup" aria-label="Send to"></div>
-      <select id="recipient" class="sr-only" aria-hidden="true" tabindex="-1"></select>
-      <p class="side-empty" id="membersEmpty">Start or join a session to see your group here.</p>
+    <section class="side-section session-section" aria-labelledby="sessionLabel">
+      <div class="side-label"><span id="sessionLabel">Session</span><span id="status" class="status" data-state="idle">Offline</span></div>
+      <p class="side-empty" id="sessionEmpty">Start or join a session to share files with your group.</p>
+      <div class="side-invite" id="showCode" hidden>
+        <span class="micro">Invite code</span>
+        <output id="roomCode" class="sr-only"></output>
+        <div class="digits" id="roomDigits" aria-hidden="true"></div>
+        <p class="side-note" id="roomHint">Works until you end the session. Up to 6 people.</p>
+        <button id="copyCode" class="secondary sm" aria-label="Copy invitation code"><span id="copyLabel">Copy code</span></button>
+      </div>
+      <p class="side-count" id="peopleCount" hidden></p>
+      <button id="disconnect" class="text-btn danger end-btn" hidden>End session</button>
     </section>
 
     <section class="side-section folder-section" aria-labelledby="folderLabel">
@@ -63,32 +73,37 @@
     <!-- Setup -->
     <section id="setup" class="setup">
       <div class="setup-intro">
-        <h1>Send a file to the laptop next to you.</h1>
+        <h1>Fling files to the person next to you.</h1>
         <p class="lede">Pair with up to five groupmates. Then drag any file off the edge of your screen, toward theirs.</p>
         <figure class="desk-figure" aria-hidden="true">
-          <svg viewBox="0 0 360 150">
-            <g class="lap">
-              <rect x="14" y="32" width="128" height="84" rx="7"/>
-              <path d="M2 124h152"/>
+          <svg viewBox="0 0 400 170" id="heroArt">
+            <path class="hero-shadow" d="M18 150h150M232 150h150"/>
+            <g class="lap" id="heroLeft">
+              <rect class="lid" x="26" y="34" width="134" height="88" rx="8"/>
+              <rect class="screen" x="34" y="42" width="118" height="72" rx="3"/>
+              <path class="base" d="M14 130h158l-8 10H22z"/>
             </g>
-            <rect class="edge-glow" x="137" y="38" width="4" height="72" rx="2"/>
-            <g class="lap">
-              <rect x="218" y="32" width="128" height="84" rx="7"/>
-              <path d="M206 124h152"/>
+            <g class="lap" id="heroRight">
+              <rect class="lid" x="240" y="34" width="134" height="88" rx="8"/>
+              <rect class="screen" x="248" y="42" width="118" height="72" rx="3"/>
+              <path class="base" d="M228 130h158l-8 10H236z"/>
             </g>
-            <path class="trail" d="M78 72C120 22 236 22 282 72"/>
-            <g class="paper">
-              <rect x="-11" y="-14" width="22" height="28" rx="3"/>
-              <path d="M-6 -4h12M-6 2h8"/>
-              <animateMotion dur="3.8s" repeatCount="indefinite" rotate="auto" path="M78 72C120 22 236 22 282 72"
-                keyTimes="0;.2;.7;1" keyPoints="0;0;1;1" calcMode="spline" keySplines="0 0 1 1;.6 0 .25 1;0 0 1 1"/>
-              <animate attributeName="opacity" dur="3.8s" repeatCount="indefinite" values="0;1;1;1;0;0" keyTimes="0;.1;.2;.7;.8;1"/>
+            <rect class="edge-glow" id="heroGlow" x="149" y="46" width="4" height="64" rx="2"/>
+            <rect class="edge-glow in" id="heroGlowIn" x="248" y="46" width="4" height="64" rx="2"/>
+            <path class="trail" id="heroTrail" d="M92 80C134 14 262 14 306 80"/>
+            <g class="paper" id="heroPaper">
+              <rect x="-12" y="-15" width="24" height="30" rx="3"/>
+              <path d="M-6 -5h12M-6 1h12M-6 7h7"/>
+            </g>
+            <g class="landed" id="heroCheck">
+              <circle cx="307" cy="79" r="15"/>
+              <path d="M300 79l5 5 9-10"/>
             </g>
           </svg>
         </figure>
         <ol class="steps">
           <li><b>1</b><span>One person creates a code. Everyone else joins with it.</span></li>
-          <li><b>2</b><span>Compare a short security code with each person.</span></li>
+          <li><b>2</b><span>Everyone checks they see the same group code.</span></li>
           <li><b>3</b><span>Drag a file to the screen edge. They choose to accept it.</span></li>
         </ol>
       </div>
@@ -103,7 +118,7 @@
           <input id="name" name="displayName" maxlength="32" placeholder="e.g. Mia…" autocomplete="off" spellcheck="false">
         </div>
         <div id="hostFields" class="form-end">
-          <p class="hint">You’ll get an 8-digit code for your group. It works for 3&nbsp;minutes.</p>
+          <p class="hint">You’ll get an 8-digit code for your group. People can join with it until you end the session.</p>
           <button id="host" class="primary block">Create code</button>
         </div>
         <div class="form-end" id="joinFields" hidden>
@@ -117,7 +132,7 @@
           <summary>Connection settings</summary>
           <label for="endpoint">Pairing service URL</label>
           <input id="endpoint" name="endpoint" type="url" placeholder="wss://share.example.com/pair…" value="ws://127.0.0.1:8788/pair" spellcheck="false" autocomplete="off" translate="no">
-          <p class="hint">For two laptops, enter the same <code>wss://</code> address on both.</p>
+          <p class="hint">For separate devices, enter the same <code>wss://</code> address on each.</p>
         </details>
         <button id="demo" class="text-btn demo-btn">Try the one-PC demo</button>
       </div>
@@ -135,117 +150,107 @@
     <section id="connected" class="connected" data-mode="solo" hidden>
       <header class="stage-head">
         <div class="stage-title">
-          <h1>Session</h1>
+          <h1 id="stageTitle">Your desk</h1>
           <p id="partner" class="hint"></p>
         </div>
-        <div id="showCode" class="invite" hidden>
-          <div class="invite-text">
-            <span class="invite-label">Invite code</span>
-            <span id="roomHint" class="invite-hint"></span>
-          </div>
-          <output id="roomCode" class="sr-only"></output>
-          <div class="digits" id="roomDigits" aria-hidden="true"></div>
-          <button id="copyCode" class="secondary" aria-label="Copy invitation code"><span id="copyLabel">Copy</span></button>
-          <div class="invite-timer" aria-hidden="true"><span id="inviteBar"></span></div>
-        </div>
-        <button id="disconnect" class="secondary">End session</button>
       </header>
 
-      <section id="waiting" class="waiting" hidden>
-        <p class="hint" id="waitingHint"></p>
-      </section>
+      <div class="desk" id="desk">
+        <section class="lane" data-side="left" aria-label="People on your left">
+          <p class="lane-label"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>Left edge</p>
+          <div class="lane-people" id="peopleLeft"></div>
+          <p class="lane-empty">Nobody on your left</p>
+        </section>
 
-      <!-- Security check -->
-      <section id="verify" class="verify" hidden aria-labelledby="verifyHeading">
-        <div class="verify-tabs" id="verifyTabs" role="tablist" aria-label="People waiting for a code check"></div>
-        <select id="verifySelect" class="sr-only" aria-hidden="true" tabindex="-1" hidden></select>
-        <div class="verify-body">
-          <div class="verify-who">
-            <span class="avatar lg" id="verifyAvatar"></span>
-            <div>
-              <h2 id="verifyHeading">Check that this is <span id="verifyName"></span></h2>
-              <p class="hint">Look at <span id="verifyNameInline"></span>’s screen. If both show the same code, it’s really them.</p>
-            </div>
-          </div>
-          <output id="verifyCode" class="code-strip" aria-label="Verification code"><span id="verifyFirst"></span><span id="verifyLast"></span></output>
-          <ul class="glyphs" id="verifyGlyphs" aria-label="The same code as symbols"></ul>
-          <div class="verify-actions">
-            <button class="primary" id="confirm"><span id="confirmLabel">Codes match</span></button>
-            <button id="rejectCode" class="secondary">They’re different</button>
-          </div>
-          <p class="verify-wait" id="verifyWait" hidden role="status"><span class="spinner" aria-hidden="true"></span><span id="verifyWaitText"></span></p>
-        </div>
-        <span id="verifyNameShort" hidden></span><span id="verifyYou" hidden></span>
-      </section>
+        <div class="center">
+          <div class="me" id="me">
+            <span class="me-edge" data-side="left" aria-hidden="true"></span>
+            <span class="me-edge" data-side="right" aria-hidden="true"></span>
+            <div class="me-screen">
+              <!-- Nobody yet: the invite code is the screen -->
+              <div class="screen-solo" id="waiting">
+                <p class="micro">Invite code</p>
+                <div class="digits big" id="bigDigits" aria-hidden="true"></div>
+                <p class="hint" id="waitingHint"></p>
+              </div>
 
-      <!-- Sharing -->
-      <section id="sharing" class="sharing" hidden>
-        <div id="dropArea" class="drop" data-side="right" aria-label="File drop area">
-          <span class="edge-bar" aria-hidden="true"></span>
-          <div class="drop-body">
-            <div class="drop-target">
-              <span class="avatar xl" id="dropAvatar"></span>
-              <div>
-                <h2 id="dropTitle">Send a file</h2>
-                <p id="dropHint" class="hint"></p>
+              <!-- Group code check -->
+              <section id="verify" class="screen-verify" hidden aria-labelledby="verifyHeading">
+                <p class="micro" id="verifyHeading">Group code</p>
+                <output id="verifyCode" class="code-strip" aria-label="Group code"><span id="verifyFirst"></span><span id="verifyLast"></span></output>
+                <p class="verify-who" id="verifyWho"></p>
+                <div class="verify-actions">
+                  <button class="primary" id="confirm"><span id="confirmLabel">It matches</span></button>
+                  <button id="rejectCode" class="secondary">It’s different</button>
+                </div>
+                <p class="verify-wait" id="verifyWait" hidden role="status"><span class="spinner" aria-hidden="true"></span><span id="verifyWaitText"></span></p>
+              </section>
+
+              <!-- Ready to share -->
+              <div class="screen-share" id="sharing" hidden>
+                <span class="avatar xl" id="meAvatar"></span>
+                <h2 id="meName">You</h2>
+                <p class="hint" id="dropHint">Drag a file onto someone, or off that edge of your screen. Up to 100&nbsp;MB.</p>
               </div>
             </div>
-            <button id="choose" class="primary">Choose file…</button>
+            <div class="me-base" aria-hidden="true"></div>
           </div>
-          <div class="drop-foot">
-            <span class="hint" id="sideLabel">Their screen is on your</span>
-            <div class="segmented" role="group" aria-labelledby="sideLabel">
-              <button id="left" aria-pressed="false">Left</button>
-              <button id="right" aria-pressed="true">Right</button>
-            </div>
-          </div>
-          <div class="drop-overlay" aria-hidden="true"><span id="dropOverlayText">Release to send</span></div>
-          <span id="handoff" hidden></span>
+
         </div>
 
-        <div class="activity">
-          <article class="slot" id="outgoingCard">
-            <header class="slot-head"><h2>Sending</h2><span class="tag" id="txPhase" hidden></span></header>
-            <p id="txText" class="slot-empty">Nothing sent yet.</p>
-            <div class="file-row" id="txFile" hidden>
-              <div class="thumb"><img id="txImage" alt="" width="44" height="44" hidden><span id="txType" class="file-mark"></span></div>
-              <div class="file-copy"><strong id="txName"></strong><p id="txMeta"></p></div>
+        <section class="lane" data-side="right" aria-label="People on your right">
+          <p class="lane-label">Right edge<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></p>
+          <div class="lane-people" id="peopleRight"></div>
+          <p class="lane-empty">Nobody on your right</p>
+        </section>
+        <div class="tray" id="tray">
+          <article class="slot" id="incomingCard" hidden>
+            <div class="thumb wide"><img id="rxImage" alt="Image preview" width="240" height="160" hidden><span id="rxType" class="file-mark" aria-hidden="true"></span></div>
+            <div class="slot-main">
+              <p class="slot-kicker"><span id="rxPhase" class="tag"></span><span id="queuedCount"></span></p>
+              <strong id="rxFilename" class="slot-name"></strong>
+              <p id="rxSender" class="slot-meta"></p>
+              <div class="meter" id="rxMeter" hidden><progress id="rxProgress" max="100" aria-label="Incoming transfer"></progress><span id="rxPercent"></span></div>
+              <p id="rxText" class="sr-only"></p>
             </div>
-            <div class="meter" id="txMeter" hidden><progress id="txProgress" max="100" aria-label="Outgoing transfer"></progress><span id="txPercent"></span></div>
-            <button id="cancelTx" class="text-btn danger" hidden>Cancel</button>
-          </article>
-
-          <article class="slot" id="incomingCard">
-            <header class="slot-head"><h2>Incoming <span id="queuedCount"></span></h2><span class="tag" id="rxPhase" hidden></span></header>
-            <label id="offerLabel" for="incomingOffer" class="sr-only" hidden>Choose an incoming offer</label>
-            <select id="incomingOffer" hidden></select>
-            <p id="rxText" class="slot-empty">Offers from your group appear here.</p>
-            <div class="file-preview" id="rxPreview" hidden>
-              <div class="thumb wide"><img id="rxImage" alt="Image preview" width="240" height="160" hidden><span id="rxType" class="file-mark" aria-hidden="true"></span></div>
-              <div class="file-copy"><strong id="rxFilename"></strong><p id="rxSender"></p></div>
-            </div>
-            <div class="meter" id="rxMeter" hidden><progress id="rxProgress" max="100" aria-label="Incoming transfer"></progress><span id="rxPercent"></span></div>
             <div class="slot-actions">
-              <button id="accept" class="primary" hidden>Accept &amp; save</button>
+              <label id="offerLabel" for="incomingOffer" class="sr-only" hidden>Choose an incoming offer</label>
+              <select id="incomingOffer" hidden></select>
+              <button id="accept" class="primary" hidden>Accept</button>
               <button id="cancelRx" class="secondary" hidden>Decline</button>
             </div>
           </article>
 
+          <article class="slot" id="outgoingCard" hidden>
+            <div class="thumb"><img id="txImage" alt="" width="44" height="44" hidden><span id="txType" class="file-mark"></span></div>
+            <div class="slot-main">
+              <p class="slot-kicker"><span class="tag" id="txPhase"></span></p>
+              <strong id="txName" class="slot-name"></strong>
+              <p id="txMeta" class="slot-meta"></p>
+              <div class="meter" id="txMeter" hidden><progress id="txProgress" max="100" aria-label="Outgoing transfer"></progress><span id="txPercent"></span></div>
+              <p id="txText" class="sr-only"></p>
+            </div>
+            <div class="slot-actions"><button id="cancelTx" class="secondary" hidden>Cancel</button></div>
+          </article>
+
           <article class="slot saved" id="savedCard" hidden>
-            <header class="slot-head"><h2>Received<span id="savedFrom"></span></h2>
-              <button id="savedDismiss" class="icon-btn" aria-label="Hide last received file"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
-            <button class="saved-thumb" id="savedOpen" aria-label="Preview the received file">
-              <img id="savedImage" alt="" width="480" height="360" hidden><span id="savedType" class="file-mark xl"></span>
+            <button class="thumb wide saved-thumb" id="savedOpen" aria-label="Preview the received file">
+              <img id="savedImage" alt="" width="480" height="360" hidden><span id="savedType" class="file-mark"></span>
             </button>
-            <h3 id="savedName"></h3>
-            <p class="folder-path" id="savedPath" translate="no"></p>
+            <div class="slot-main">
+              <p class="slot-kicker"><span class="tag" data-tone="ok">Received</span><span id="savedFrom"></span></p>
+              <strong id="savedName" class="slot-name"></strong>
+              <p class="slot-meta folder-path" id="savedPath" translate="no"></p>
+            </div>
             <div class="slot-actions">
               <button id="savedPreview" class="primary">Preview</button>
               <button id="showSaved" class="secondary">Show in folder</button>
+              <button id="savedDismiss" class="icon-btn" aria-label="Hide last received file"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
             </div>
           </article>
         </div>
-      </section>
+        <div class="flyer" id="flyer" aria-hidden="true"><span class="file-mark sm" id="flyerMark"></span></div>
+      </div>
     </section>
   </div>
 

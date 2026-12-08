@@ -41,17 +41,18 @@ class Peer {
     if (msg.kind === 'paired') {
       if (this.pc) throw Error('Duplicate pairing');
       this.partner = msg.name;
-      this.status('connecting', 'Connecting both laptops…');
-      this.waitFor(() => this.end('Could not connect both laptops. Check the network or relay.'), 25_000);
-      const pc = this.pc = new RTCPeerConnection({ iceServers: msg.ice });
+      this.status('connecting');
+      this.waitFor(() => this.end(`Could not connect to ${msg.name}. Check the network or relay.`), 25_000);
+      const certificate = await this.owner.certificate;
+      const pc = this.pc = new RTCPeerConnection({ iceServers: msg.ice, certificates: [certificate] });
       const send = (payload) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ kind: 'signal', payload })); };
       pc.onicecandidate = ({ candidate }) => { if (candidate) send({ candidate: candidate.toJSON() }); };
       pc.onconnectionstatechange = () => {
         if (this.pc !== pc) return;
         clearTimeout(this.networkTimer);
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.end('The laptop connection closed.');
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.end(`The connection to ${this.name} closed.`);
         if (pc.connectionState === 'disconnected') {
-          this.networkTimer = setTimeout(() => this.end('The laptop connection was interrupted.'), 8_000);
+          this.networkTimer = setTimeout(() => this.end(`The connection to ${this.name} was interrupted.`), 8_000);
         }
       };
       pc.ondatachannel = ({ channel }) => this.attach(channel, pc);
@@ -98,15 +99,13 @@ class Peer {
         const fingerprint = (description) => description.sdp.match(/^a=fingerprint:sha-256 ([0-9A-F:]+)\r?$/im)?.[1].toUpperCase();
         const endpoints = [fingerprint(pc.localDescription), fingerprint(pc.remoteDescription)];
         if (endpoints.some((item) => !item)) throw Error('Missing endpoint fingerprint');
-        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',
-          new TextEncoder().encode(endpoints.sort().join('|'))));
         if (this.channel !== channel) return;
-        this.verification = Array.from(hash.slice(0, 4), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+        [this.localFp, this.remoteFp] = endpoints;
         this.waitFor(() => this.end('Connection confirmation expired.'), 90_000);
         this.status('verify');
       } catch { if (this.channel === channel) this.end('Could not verify the connection.'); }
     };
-    channel.onclose = () => { if (this.channel === channel) this.end('Your partner disconnected.'); };
+    channel.onclose = () => { if (this.channel === channel) this.end(`${this.name} disconnected.`); };
     channel.onmessage = ({ data }) => {
       if ((this.queued ||= 0) >= 48) return this.end('The connection sent too much data.');
       this.queued++;
@@ -288,10 +287,10 @@ class Peer {
         this.update();
         return;
       case 'abortTx':
-        if (rx) this.cancelRx('Your partner cancelled the file.', false);
+        if (rx) this.cancelRx(`${this.name} cancelled the file.`, false);
         return;
       case 'abortRx':
-        if (tx) this.cancelTx('Your partner declined or cancelled the file.', false);
+        if (tx) this.cancelTx(`${this.name} declined or cancelled the file.`, false);
         return;
       default: throw Error('Unknown transfer message');
     }
@@ -342,7 +341,7 @@ class Peer {
     pc?.close();
     this.clearTx();
     this.clearRx();
-    this.verification = '';
+    this.localFp = this.remoteFp = '';
     this.confirmed = this.remoteConfirmed = false;
     this.remotePreview = false;
     this.candidates = [];

@@ -12,6 +12,8 @@ let lastToast = '';
 let toastTimer;
 let savedKey = '';
 let dismissedSaved = '';
+let lastFlight = '';
+let lastOffer = '';
 
 function update() {
   if (scheduled) return;
@@ -41,17 +43,14 @@ function percent(record) {
   return record?.size ? Math.min(100, Math.round(record.progress / record.size * 100)) : 0;
 }
 
-function outgoing(link) {
+function outgoing(link, quiet) {
   const record = link?.tx;
-  const done = !record && group.lastSent;
+  const done = !record && !quiet && group.lastSent && Date.now() - group.lastSent.at < 120_000 ? group.lastSent : null;
   const shown = record || done;
-  $('outgoingCard').classList.toggle('active', Boolean(record));
-  $('outgoingCard').classList.toggle('done', Boolean(done));
-  $('txText').hidden = Boolean(shown);
+  $('outgoingCard').hidden = !shown;
   $('txText').textContent = record
     ? `${record.name} · ${readableSize(record.size)} · To ${link.name} · ${labels[record.phase]}`
     : 'Nothing sent yet.';
-  $('txFile').hidden = !shown;
   if (shown) {
     $('txName').textContent = shown.name;
     $('txName').title = shown.name;
@@ -59,9 +58,7 @@ function outgoing(link) {
       : `Delivered to ${done.to} · ${readableSize(done.size)} · ${relativeTime(done.at)}`;
   }
   showThumbnail($('txImage'), $('txType'), shown || null, 'preview');
-  const phase = record ? labels[record.phase] : done ? 'Delivered' : '';
-  $('txPhase').hidden = !phase;
-  $('txPhase').textContent = phase;
+  $('txPhase').textContent = record ? labels[record.phase] : done ? 'Delivered' : '';
   $('txPhase').dataset.tone = done ? 'ok' : record?.phase === 'offered' ? 'wait' : 'live';
   const moving = record && ['sending', 'verifying'].includes(record.phase);
   $('txMeter').hidden = !moving;
@@ -73,16 +70,13 @@ function outgoing(link) {
 function incoming(link) {
   const record = link?.rx;
   const offered = record?.phase === 'offered';
-  $('rxText').hidden = Boolean(record);
+  $('incomingCard').hidden = !record;
   $('rxText').textContent = record ? `${record.name} · From ${link.name}` : 'Offers from your group appear here.';
-  $('rxPreview').hidden = !record;
   $('rxFilename').textContent = record?.name || '';
   $('rxFilename').title = record?.name || '';
   $('rxSender').textContent = record ? `From ${link.name} · ${readableSize(record.size)}` : '';
   showThumbnail($('rxImage'), $('rxType'), record);
-  const phase = record ? (offered ? 'Waiting for you' : labels[record.phase]) : '';
-  $('rxPhase').hidden = !phase;
-  $('rxPhase').textContent = phase;
+  $('rxPhase').textContent = record ? (offered ? 'Wants to send you' : labels[record.phase]) : '';
   $('rxPhase').dataset.tone = offered ? 'wait' : 'live';
   $('rxMeter').hidden = !record || offered || record.phase === 'preparing';
   $('rxProgress').value = percent(record);
@@ -92,153 +86,166 @@ function incoming(link) {
   $('cancelRx').hidden = !record || record.phase === 'verifying';
   $('cancelRx').textContent = offered ? 'Decline' : 'Cancel';
   $('incomingCard').classList.toggle('has-offer', offered);
-  $('incomingCard').classList.toggle('active', Boolean(record) && !offered);
 }
 
-const STATE_TEXT = { ready: 'Verified', verify: 'Check code', connecting: 'Connecting…' };
+const STATE_TEXT = { ready: 'Ready', verify: 'Checking the code', connecting: 'Connecting…' };
+const ICONS = {
+  send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5"/></svg>',
+  left: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>',
+  right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>'
+};
 
-function renderMembers() {
-  const inRoom = group.state === 'room';
-  const people = [...group.links.values()].filter((link) => link.name && link.state !== 'idle');
-  const active = group.active;
-  const selected = group.selected;
-  options($('recipient'), active.map((link) => [link.id, link.name]), selected?.id);
-  $('membersEmpty').hidden = inRoom;
-  const box = $('members');
-  box.hidden = !inRoom;
-  const fingerprint = JSON.stringify([inRoom, myName, people.map((link) => [link.id, link.name, link.state]), selected?.id]);
-  if (box.dataset.fingerprint === fingerprint) return;
-  box.dataset.fingerprint = fingerprint;
-  if (!inRoom) { box.replaceChildren(); return; }
-  const row = (tag, name, state, label) => {
-    const item = document.createElement(tag);
-    item.className = 'member';
-    item.dataset.state = state;
-    const avatar = document.createElement('span');
-    avatar.className = 'avatar';
-    paintAvatar(avatar, name);
-    const text = document.createElement('span');
-    text.className = 'member-name';
-    text.textContent = name;
-    const note = document.createElement('span');
-    note.className = 'member-state';
-    note.textContent = label;
-    item.append(avatar, text, note);
-    return item;
-  };
-  const self = row('div', myName || 'You', 'self', 'You');
-  const rows = people.map((link) => {
-    if (link.state !== 'ready') {
-      const item = row(link.state === 'verify' ? 'button' : 'div', link.name, link.state, STATE_TEXT[link.state] || '');
-      if (link.state === 'verify') item.onclick = () => { group.verifyId = link.id; showView('share'); };
-      return item;
-    }
-    const checked = link.id === selected?.id;
-    const item = row('button', link.name, 'ready', checked ? 'Sending to' : 'Verified');
-    item.setAttribute('role', 'radio');
-    item.setAttribute('aria-checked', String(checked));
-    item.tabIndex = checked ? 0 : -1;
-    item.onclick = () => { group.target = link.id; update(); };
-    item.onkeydown = (event) => {
-      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      event.preventDefault();
-      const index = active.findIndex((entry) => entry.id === link.id);
-      group.target = active[(index + (event.key === 'ArrowUp' ? -1 : 1) + active.length) % active.length].id;
-      update();
-      requestAnimationFrame(() => box.querySelector('[aria-checked="true"]')?.focus());
-    };
-    return item;
-  });
-  box.replaceChildren(self, ...rows);
+// Where each groupmate sits, remembered by name so a group keeps its layout between sessions.
+const seats = (() => {
+  try { return JSON.parse(localStorage.getItem('flingSeats')) || {}; } catch { return {}; }
+})();
+
+function people() {
+  return [...group.links.values()].filter((link) => link.name && link.state !== 'idle');
 }
 
-function renderVerify(pending) {
-  $('verify').hidden = !pending;
-  if (!pending) return;
-  const code = pending.verification || '';
-  $('verifyName').textContent = pending.name || '';
-  $('verifyNameShort').textContent = pending.name || '';
-  $('verifyNameInline').textContent = pending.name || '';
-  paintAvatar($('verifyAvatar'), pending.name);
-  $('verifyFirst').textContent = code.slice(0, 4);
-  $('verifyLast').textContent = code.slice(4);
-  const glyphs = glyphsFor(code);
-  const glyphKey = glyphs.map((g) => g[1]).join();
-  if ($('verifyGlyphs').dataset.key !== glyphKey) {
-    $('verifyGlyphs').dataset.key = glyphKey;
-    $('verifyGlyphs').replaceChildren(...glyphs.map(([emoji, word]) => {
-      const item = document.createElement('li');
-      item.className = 'glyph';
-      const icon = document.createElement('i');
-      icon.textContent = emoji;
-      const label = document.createElement('b');
-      label.textContent = word;
-      item.append(icon, label);
-      return item;
+function seatOf(link) {
+  if (seats[link.name] === 'left' || seats[link.name] === 'right') return seats[link.name];
+  const count = { left: 0, right: 0 };
+  for (const other of people()) if (other !== link && seats[other.name]) count[seats[other.name]]++;
+  const side = count.left === count.right ? group.side : count.left < count.right ? 'left' : 'right';
+  seat(link.name, side);
+  return side;
+}
+
+function seat(name, side) {
+  seats[name] = side;
+  try { localStorage.setItem('flingSeats', JSON.stringify(seats)); } catch {}
+}
+
+function lane(side) {
+  return people().filter((link) => seatOf(link) === side);
+}
+
+function personCard(link, side) {
+  const card = document.createElement('article');
+  card.className = 'person';
+  card.dataset.person = link.id;
+  card.dataset.name = link.name;
+  card.dataset.state = link.state;
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar';
+  paintAvatar(avatar, link.name);
+  const name = document.createElement('strong');
+  name.textContent = link.name;
+  name.title = link.name;
+  const state = document.createElement('span');
+  state.className = 'person-state';
+  state.textContent = link.state === 'verify' && link.confirmed ? 'Waiting for them' : STATE_TEXT[link.state] || '';
+  card.append(avatar, name, state);
+  const actions = document.createElement('div');
+  actions.className = 'person-actions';
+  if (link.state === 'ready') {
+    const send = document.createElement('button');
+    send.className = 'secondary person-send';
+    send.textContent = 'Send file…';
+    send.setAttribute('aria-label', `Choose a file to send to ${link.name}`);
+    send.disabled = Boolean(group.sending) || loading;
+    send.onclick = () => chooseFor(link.id);
+    actions.append(send);
+  }
+  const other = side === 'left' ? 'right' : 'left';
+  const move = document.createElement('button');
+  move.className = 'icon-btn person-move';
+  move.innerHTML = ICONS[other];
+  move.setAttribute('aria-label', `${link.name} sits on my ${other}`);
+  move.title = `Move to your ${other}`;
+  move.onclick = () => { seat(link.name, other); update(); };
+  actions.append(move);
+  card.append(actions);
+  return card;
+}
+
+function renderDesk() {
+  const sides = { left: lane('left'), right: lane('right') };
+  for (const side of ['left', 'right']) {
+    const box = $(side === 'left' ? 'peopleLeft' : 'peopleRight');
+    const key = JSON.stringify([sides[side].map((link) => [link.id, link.name, link.state, Boolean(link.confirmed)]),
+      Boolean(group.sending), loading]);
+    if (box.dataset.key === key) continue;
+    box.dataset.key = key;
+    box.replaceChildren(...sides[side].map((link) => personCard(link, side)));
+  }
+  $('me').dataset.left = sides.left.some((link) => link.state === 'ready') ? 'on' : 'off';
+  $('me').dataset.right = sides.right.some((link) => link.state === 'ready') ? 'on' : 'off';
+  return sides;
+}
+
+function names(list) {
+  const all = list.map((link) => link.name);
+  return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+}
+
+function renderVerify(checking) {
+  $('verify').hidden = !checking;
+  if (!checking) return;
+  const code = group.verification || '';
+  for (const [id, part] of [['verifyFirst', code.slice(0, 4)], ['verifyLast', code.slice(4)]]) {
+    const box = $(id);
+    if (box.dataset.code === part) continue;
+    box.dataset.code = part;
+    box.replaceChildren(...[...part].map((char) => {
+      const cell = document.createElement('i');
+      cell.textContent = char;
+      return cell;
     }));
+    document.dispatchEvent(new CustomEvent('fling:code', { detail: box }));
   }
   const checks = group.checks;
-  $('verifySelect').hidden = checks.length < 2;
-  options($('verifySelect'), checks.map((link) => [link.id, link.name]), pending.id);
-  const tabsKey = JSON.stringify([checks.map((link) => [link.id, link.name, Boolean(link.confirmed)]), pending.id]);
-  if ($('verifyTabs').dataset.key !== tabsKey) {
-    $('verifyTabs').dataset.key = tabsKey;
-    $('verifyTabs').hidden = checks.length < 2;
-    $('verifyTabs').replaceChildren(...checks.map((link) => {
-      const tab = document.createElement('button');
-      tab.className = 'verify-tab';
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', String(link.id === pending.id));
-      const avatar = document.createElement('span');
-      avatar.className = 'avatar xs';
-      paintAvatar(avatar, link.name);
-      const name = document.createElement('span');
-      name.textContent = link.name;
-      tab.append(avatar, name);
-      if (link.confirmed) tab.classList.add('confirmed');
-      tab.onclick = () => { group.verifyId = link.id; update(); };
-      return tab;
-    }));
-  }
-  const waiting = Boolean(pending.confirmed);
-  $('verify').classList.toggle('confirmed', waiting);
-  $('confirm').disabled = waiting;
-  $('confirmLabel').textContent = waiting ? `Waiting for ${pending.name}…` : 'Codes match';
-  $('verifyWait').hidden = !waiting;
-  $('verifyWaitText').textContent = `You confirmed. ${pending.name} needs to confirm on their screen too.`;
+  const joining = group.joining;
+  const waitingOn = checks.filter((link) => link.confirmed && !link.remoteConfirmed);
+  const mine = group.unconfirmed;
+  const others = people().filter((link) => link.state === 'ready' || link.state === 'verify');
+  $('verifyWho').innerHTML = '';
+  $('verifyWho').append(document.createTextNode('Everyone in the group should see this code. Check with '));
+  const who = document.createElement('b');
+  who.textContent = names(others) || 'your group';
+  $('verifyWho').append(who, document.createTextNode('.'));
+  const done = !mine.length;
+  $('verify').classList.toggle('confirmed', done);
+  $('confirm').disabled = !group.canConfirm;
+  $('confirmLabel').textContent = done ? 'You confirmed' : joining.length ? 'Waiting for everyone…' : 'It matches';
+  $('rejectCode').hidden = done;
+  $('verifyWait').hidden = !(done && waitingOn.length) && !joining.length;
+  $('verifyWaitText').textContent = joining.length
+    ? `${names(joining)} ${joining.length > 1 ? 'are' : 'is'} still connecting.`
+    : `Waiting for ${names(waitingOn)} to confirm on their screen.`;
+}
+
+function digits(box, code) {
+  if (box.dataset.code === code) return;
+  box.dataset.code = code;
+  box.replaceChildren(...[...code].map((digit, index) => {
+    const cell = document.createElement('span');
+    cell.textContent = digit;
+    if (index === 3) cell.classList.add('gap');
+    return cell;
+  }));
 }
 
 function renderInvite() {
   const code = group.code || '';
   $('showCode').hidden = !code;
   $('roomCode').textContent = code;
-  if ($('roomDigits').dataset.code !== code) {
-    $('roomDigits').dataset.code = code;
-    $('roomDigits').replaceChildren(...[...code].map((digit, index) => {
-      const cell = document.createElement('span');
-      cell.textContent = digit;
-      if (index === 3) cell.classList.add('gap');
-      return cell;
-    }));
-  }
-  if (code && group.inviteEnds) {
-    const left = Math.max(0, group.inviteEnds - Date.now());
-    const seconds = Math.ceil(left / 1000);
-    $('roomHint').textContent = `Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    $('inviteBar').style.transform = `scaleX(${left / 180_000})`;
-  }
+  digits($('roomDigits'), code);
+  digits($('bigDigits'), code);
 }
 
 function renderSaved() {
   const saved = group.saved;
   const key = saved ? `${saved.name}|${saved.at}` : '';
-  $('savedCard').hidden = !saved || dismissedSaved === key || Boolean(group.incoming?.rx);
+  $('savedCard').hidden = !saved || dismissedSaved === key || Boolean(group.incoming?.rx) || Boolean(group.sending);
   if (!saved || key === savedKey) return;
   savedKey = key;
-  $('savedName').textContent = `Saved ${saved.name}`;
+  $('savedName').textContent = saved.name;
   $('savedName').title = saved.name;
   $('savedPath').textContent = saved.folder || '';
-  $('savedFrom').textContent = saved.from ? ` · from ${saved.from}` : '';
+  $('savedFrom').textContent = saved.from ? `from ${saved.from}` : '';
   showThumbnail($('savedImage'), $('savedType'), saved);
   Library.fresh.add(saved.name);
   void Library.refresh().then(async () => {
@@ -269,52 +276,65 @@ function renderToast() {
 function render() {
   const { state } = group;
   const inRoom = state === 'room';
-  const selected = group.selected;
-  const pending = group.verifying;
-  const status = state === 'idle' ? 'Offline' : inRoom ? (selected ? 'Connected' : 'Waiting') : 'Connecting…';
+  const active = group.active;
+  const checking = group.checks.length > 0;
+  const status = state === 'idle' ? 'Offline' : inRoom ? (active.length ? 'Connected' : 'Waiting') : 'Connecting…';
   $('setup').hidden = state !== 'idle';
   $('pairing').hidden = state !== 'connecting';
   $('connected').hidden = !inRoom;
-  $('sharing').hidden = !selected;
-  $('connected').dataset.mode = pending ? 'verify' : selected ? 'share' : 'solo';
-  $('waiting').hidden = Boolean(selected || pending);
-  $('waitingHint').textContent = group.code
-    ? 'Read this code out to your group. Each person who joins checks a short security code with you.'
-    : [...group.links.values()].some((link) => link.state === 'connecting')
-      ? 'Someone is joining. Connecting your laptops…'
-      : 'Waiting for someone to join. If the code expired, end the session and start a new one.';
+  const mode = checking ? 'verify' : active.length ? 'share' : 'solo';
+  if ($('connected').dataset.mode !== mode) {
+    $('connected').dataset.mode = mode;
+    document.dispatchEvent(new CustomEvent('fling:mode', { detail: mode }));
+  }
+  $('sharing').hidden = mode !== 'share';
+  $('waiting').hidden = mode !== 'solo';
+  const joining = group.joining.length > 0;
+  $('waitingHint').textContent = joining ? 'Someone is joining. Connecting devices…'
+    : group.code ? 'Read this code out to your group. They join from their own Fling.'
+      : 'Waiting for the others to connect.';
   $('status').textContent = status;
-  $('status').dataset.state = selected ? 'ready' : state === 'idle' ? 'idle' : 'busy';
-  $('partner').textContent = selected ? `${group.active.length} verified · files go straight between laptops` :
-    pending ? 'One quick check before you can share files.' : 'Nobody has joined yet.';
-  renderMembers();
+  $('status').dataset.state = active.length ? 'ready' : state === 'idle' ? 'idle' : 'busy';
+  $('sessionEmpty').hidden = state !== 'idle';
+  $('disconnect').hidden = !inRoom;
+  const everyone = people();
+  $('peopleCount').hidden = !inRoom;
+  $('peopleCount').textContent = everyone.length
+    ? `You and ${everyone.length} ${everyone.length === 1 ? 'other' : 'others'}`
+    : 'Just you so far';
+  $('partner').textContent = mode === 'share' ? 'Drag a file onto someone, or off that edge of your screen.'
+    : mode === 'verify' ? 'Check the group code before anyone can share.'
+      : 'Nobody has joined yet.';
+  const sides = inRoom ? renderDesk() : { left: [], right: [] };
   renderInvite();
-  renderVerify(pending);
+  renderVerify(inRoom && checking);
   renderToast();
-  $('left').setAttribute('aria-pressed', String(group.side === 'left'));
-  $('right').setAttribute('aria-pressed', String(group.side === 'right'));
-  $('dropArea').dataset.side = group.side;
-  if (selected) paintAvatar($('dropAvatar'), selected.name);
-  $('dropTitle').textContent = selected ? `Send to ${selected.name}` : 'Send a file';
-  $('dropHint').textContent = `Drop a file here, or drag it off the ${group.side} edge of your screen. Up to 100\u00a0MB.`;
-  $('dropOverlayText').textContent = selected ? `Release to send to ${selected.name}` : 'Release to send';
-  $('choose').disabled = Boolean(group.sending) || loading;
-  $('dropArea').classList.toggle('busy', Boolean(group.sending));
+  if (myName) { paintAvatar($('meAvatar'), myName); $('meName').textContent = myName; }
   const queued = group.queued;
   if (!queued.length && hadOffers) void api.dismissNotice().catch(() => {});
   hadOffers = queued.length > 0;
   $('queuedCount').textContent = queued.length > 1 ? `· ${queued.length} waiting` : '';
   $('incomingOffer').hidden = $('offerLabel').hidden = queued.length < 2 || Boolean(group.receiving);
   options($('incomingOffer'), queued.map((link) => [link.id, `${link.name} · ${link.rx.name}`]), group.incoming?.id);
-  outgoing(group.sending);
-  incoming(group.incoming);
-  $('tabShare').classList.toggle('attention', view !== 'share' && (queued.length > 0 || Boolean(pending)));
+  const sending = group.sending;
+  if (sending?.tx && sending.tx.id !== lastFlight) {
+    lastFlight = sending.tx.id;
+    document.dispatchEvent(new CustomEvent('fling:send', { detail: { to: sending.id, file: sending.tx } }));
+  }
+  const offer = group.incoming;
+  if (offer?.rx && offer.rx.id !== lastOffer) {
+    lastOffer = offer.rx.id;
+    document.dispatchEvent(new CustomEvent('fling:offer', { detail: { from: offer.id, file: offer.rx } }));
+  }
+  incoming(offer);
+  renderSaved();
+  outgoing(sending, !$('savedCard').hidden || Boolean(offer?.rx));
+  $('tabShare').classList.toggle('attention', view !== 'share' && (queued.length > 0 || checking));
   document.title = queued.length ? `(${queued.length}) Fling` : 'Fling';
   $('folderPath').textContent = folder || 'Loading folder…';
   $('folderPath').title = folder;
-  renderSaved();
-  const edge = selected ? { side: group.side, name: selected.name, recipient: selected.id,
-    busy: Boolean(group.sending) } : null;
+  const seated = (list) => list.filter((link) => link.state === 'ready').map((link) => ({ id: link.id, name: link.name }));
+  const edge = active.length ? { left: seated(sides.left), right: seated(sides.right), busy: Boolean(sending) } : null;
   const key = JSON.stringify(edge);
   if (key !== previousEdge) {
     previousEdge = key;
@@ -367,12 +387,12 @@ $('modeJoin').onclick = () => { setMode(true); $('code').focus(); };
 $('name').onkeydown = (event) => { if (event.key === 'Enter') pair($('joinFields').hidden ? 'create' : 'join'); };
 $('code').onkeydown = (event) => { if (event.key === 'Enter') pair('join'); };
 $('code').addEventListener('paste', () => setTimeout(() => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 8); }));
-$('confirm').onclick = () => run(() => group.verifying?.confirm());
-$('rejectCode').onclick = () => run(() => group.verifying?.end('Connection cancelled because the codes were different. Start a new session to try again.'));
+$('confirm').onclick = () => run(() => group.confirm());
+$('rejectCode').onclick = () => run(() => {
+  for (const link of group.checks) link.end('Stopped: the group codes were different. Start a new session to try again.');
+});
 $('quit').onclick = () => run(() => api.quit());
 $('stopPairing').onclick = $('disconnect').onclick = () => group.end();
-$('left').onclick = () => { group.side = 'left'; update(); };
-$('right').onclick = () => { group.side = 'right'; update(); };
 $('accept').onclick = () => run(() => group.incoming?.accept());
 $('cancelTx').onclick = () => run(() => group.sending?.cancelTx());
 $('cancelRx').onclick = () => run(() => group.incoming?.cancelRx());
@@ -384,14 +404,12 @@ $('changeFolder').onclick = () => run(async () => {
   const selection = await api.chooseFolder();
   if (selection) { folder = selection; notify('Save folder updated.'); void Library.refresh(); }
 });
-$('recipient').onchange = (event) => { group.target = event.target.value; update(); };
-$('verifySelect').onchange = (event) => { group.verifyId = event.target.value; update(); };
 $('incomingOffer').onchange = (event) => { group.offerId = event.target.value; update(); };
 $('copyCode').onclick = () => run(async () => {
   await navigator.clipboard.writeText(group.code);
   $('copyLabel').textContent = 'Copied';
   $('copyCode').classList.add('copied');
-  setTimeout(() => { $('copyLabel').textContent = 'Copy'; $('copyCode').classList.remove('copied'); }, 1600);
+  setTimeout(() => { $('copyLabel').textContent = 'Copy code'; $('copyCode').classList.remove('copied'); }, 1600);
   notify('Invite code copied.');
 });
 $('tabShare').onclick = () => showView('share');
@@ -409,20 +427,47 @@ $('demo').onclick = () => {
   run(() => api.demo());
 };
 $('endpoint').oninput = update;
-$('choose').onclick = () => run(async () => {
-  if (loading || group.sending || !group.selected) return;
-  loading = true;
-  update();
-  try {
-    const file = await api.choose();
-    if (file) await group.offer(file);
-  } finally { loading = false; update(); }
-});
+function chooseFor(recipient) {
+  run(async () => {
+    if (loading || group.sending) return;
+    loading = true;
+    update();
+    try {
+      const file = await api.choose(recipient);
+      if (file) await group.offer(file);
+    } finally { loading = false; update(); }
+  });
+}
+
+// Files dropped on the main window go to the card under the pointer.
+function cardAt(x, y) {
+  return document.elementFromPoint(x, y)?.closest('.person[data-state="ready"]') || null;
+}
+let hovered = null;
+function hover(card) {
+  if (hovered === card) return;
+  hovered?.classList.remove('target');
+  hovered = card;
+  card?.classList.add('target');
+}
 document.addEventListener('click', (event) => {
   if (!$('appMenu').contains(event.target)) $('appMenu').open = false;
 });
-setInterval(() => { if (group.code) renderInvite(); }, 1000);
-api.onDrag((active) => $('dropArea').classList.toggle('dragging', active));
+api.onDrag((active) => {
+  $('desk').classList.toggle('dragging', active);
+  if (!active) hover(null);
+});
+api.onMainDragOver?.(({ x, y }) => hover(cardAt(x, y)));
+api.onMainDrop?.(({ x, y }) => run(async () => {
+  hover(null);
+  $('desk').classList.remove('dragging');
+  const ready = group.active;
+  const card = cardAt(x, y);
+  const recipient = card?.dataset.person || (ready.length === 1 ? ready[0].id : null);
+  const file = await api.dropTo(recipient);
+  if (file) await group.offer(file);
+  else if (!recipient) notify('Drop the file on the person you want to send it to.');
+}));
 api.onOffer((file) => run(() => group.offer(file)));
 api.onDecision(({ id, accept }) => run(async () => {
   const error = group.decide(id, accept);
