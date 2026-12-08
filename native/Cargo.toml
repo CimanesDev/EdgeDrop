@@ -2,6 +2,8 @@
 name = "edgedrop"
 version = "0.5.0"
 edition = "2021"
+authors = ["CimanesDev"]
+description = "Fling: send files to the person next to you"
 
 [build-dependencies]
 tauri-build = "2"

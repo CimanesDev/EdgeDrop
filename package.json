@@ -11,7 +11,7 @@
     "server": "node server.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "CimanesDev",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
