@@ -53,13 +53,41 @@ struct Notice {
     thumbnail: Option<String>,
 }
 
+/// Physical-pixel geometry of the screen edge that sends files.
+#[derive(Clone, Copy)]
+struct Zone {
+    right: bool,
+    /// The outer screen boundary on the sending side.
+    edge: i32,
+    /// Width of the edge window: a drag this close to the edge is over the target.
+    width: i32,
+    /// Distance at which the ghost target starts to appear.
+    approach: i32,
+    /// Strip that always shows the target, as before.
+    pad: i32,
+    top: i32,
+    bottom: i32,
+    scale: f64,
+}
+
+impl Zone {
+    fn distance(&self, x: i32) -> i32 {
+        if self.right {
+            self.edge - 1 - x
+        } else {
+            x - self.edge
+        }
+    }
+}
+
 #[derive(Default)]
 struct Files {
     source: Option<Source>,
     incoming: Option<Incoming>,
     saved: Option<PathBuf>,
     edge: Option<Edge>,
-    bounds: Option<(i32, i32, i32, i32)>,
+    zone: Option<Zone>,
+    drag_armed: bool,
     drag_target: Option<String>,
 }
 
@@ -427,13 +455,17 @@ fn position_edge(app: &AppHandle, side: &str) -> tauri::Result<()> {
     edge.set_size(PhysicalSize::new(width, height))?;
     edge.set_position(PhysicalPosition::new(x, y))?;
     let state = app.state::<AppState>();
-    let pad = (85.0 * scale).round() as i32;
-    let range = if side == "left" {
-        (x, x + pad)
-    } else {
-        (x + width as i32 - pad, x + width as i32)
-    };
-    state.files.lock().unwrap().bounds = Some((range.0, range.1, y, y + height as i32));
+    let right = side != "left";
+    state.files.lock().unwrap().zone = Some(Zone {
+        right,
+        edge: if right { x + width as i32 } else { x },
+        width: width as i32,
+        approach: ((work.size.width as f64) * 0.32).max(width as f64 * 2.2) as i32,
+        pad: (85.0 * scale).round() as i32,
+        top: y,
+        bottom: y + height as i32,
+        scale,
+    });
     Ok(())
 }
 
@@ -441,32 +473,53 @@ fn monitor_edge(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         use std::time::{Duration, Instant};
         let mut shown = false;
+        let mut was_held = false;
+        let mut press_x = 0;
+        let mut press_at = Instant::now();
         let mut last_held = Instant::now() - Duration::from_secs(1);
+        let mut sent = (-1.0_f64, -1000.0_f64);
         loop {
-            let (enabled, bounds) = {
+            let (enabled, zone, armed) = {
                 let state = app.state::<AppState>();
                 let files = state.files.lock().unwrap();
                 (
                     files.edge.as_ref().is_some_and(|edge| !edge.busy),
-                    files.bounds,
+                    files.zone,
+                    files.drag_armed,
                 )
             };
-            if let Some((left, right, top, bottom)) = bounds.filter(|_| enabled) {
+            if let Some(zone) = zone.filter(|_| enabled) {
                 let mut cursor = POINT { x: 0, y: 0 };
                 // Sample only the local drag button and position. OLE confirms the file payload.
-                let held = unsafe {
-                    GetAsyncKeyState(VK_LBUTTON as i32) < 0 && GetCursorPos(&mut cursor) != 0
-                };
-                let inside = held
-                    && cursor.x >= left
-                    && cursor.x < right
-                    && cursor.y >= top
-                    && cursor.y < bottom;
-                if inside {
+                let held = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
+                let located = unsafe { GetCursorPos(&mut cursor) != 0 };
+                if held && !was_held {
+                    press_x = cursor.x;
+                    press_at = Instant::now();
+                }
+                if !held && was_held && armed {
+                    app.state::<AppState>().files.lock().unwrap().drag_armed = false;
+                }
+                was_held = held;
+                let in_rows = located && cursor.y >= zone.top && cursor.y < zone.bottom;
+                let distance = zone.distance(cursor.x);
+                let on_screen = in_rows && distance >= 0;
+                // The original strip at the very edge always shows the target.
+                let inside = held && on_screen && distance < zone.pad;
+                // A drag heading for the edge from further away shows the ghost early.
+                // Presses that start near the edge (scroll bars, window borders) do not count.
+                let approaching = held
+                    && on_screen
+                    && distance < zone.approach
+                    && (armed
+                        || (zone.distance(press_x) > zone.approach
+                            && press_at.elapsed() > Duration::from_millis(180)));
+                let active = inside || approaching || (held && armed);
+                if active {
                     last_held = Instant::now();
                 }
                 let visible =
-                    inside || (shown && !held && last_held.elapsed() < Duration::from_millis(130));
+                    active || (shown && !held && last_held.elapsed() < Duration::from_millis(130));
                 if visible != shown {
                     shown = visible;
                     if let Some(edge) = app.get_webview_window("edge") {
@@ -475,6 +528,26 @@ fn monitor_edge(app: AppHandle) {
                         } else {
                             let _ = edge.emit("native-drag", false);
                             let _ = edge.hide();
+                            sent = (-1.0, -1000.0);
+                        }
+                    }
+                }
+                if shown && held && located {
+                    let progress = if distance <= zone.width {
+                        1.0
+                    } else if distance < zone.approach {
+                        1.0 - (distance - zone.width) as f64 / (zone.approach - zone.width) as f64
+                    } else {
+                        0.0
+                    };
+                    let y = (cursor.y - zone.top) as f64 / zone.scale;
+                    if (progress - sent.0).abs() > 0.01 || (y - sent.1).abs() > 2.0 {
+                        sent = (progress, y);
+                        if let Some(edge) = app.get_webview_window("edge") {
+                            let _ = edge.emit(
+                                "edge-approach",
+                                serde_json::json!({ "progress": progress, "y": y }),
+                            );
                         }
                     }
                 }
@@ -697,7 +770,10 @@ fn drag(app: &AppHandle, window: &str, event: &DragDropEvent) {
         } if can_send && paths.len() == 1 => {
             let mut files = state.files.lock().unwrap();
             files.drag_target = files.edge.as_ref().map(|edge| edge.recipient.clone());
+            // A real file drag passed over Fling: show the ghost target at once.
+            files.drag_armed = true;
             drop(files);
+            state.edge_changed.notify_one();
             let scale = webview.scale_factor().unwrap_or(1.0);
             let _ = webview.emit("native-drag", true);
             if window == "edge" {

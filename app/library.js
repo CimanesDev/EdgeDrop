@@ -27,6 +27,9 @@ const Library = {
   thumbs: new Map(),
   pending: new Map(),
   observer: null,
+  page: 0,
+  pageSize: 12,
+  layoutKey: '',
 
   async refresh() {
     if (!api?.library) return;
@@ -55,23 +58,53 @@ const Library = {
       (!query || file.name.toLowerCase().includes(query)));
   },
 
+  /** Fit whole cards into the visible area so the library never scrolls. */
+  layout() {
+    const wrap = $('gridWrap');
+    const width = wrap.clientWidth, height = wrap.clientHeight;
+    if (!width || !height) return false;
+    const gap = 12;
+    const cols = Math.max(1, Math.floor((width + gap) / (168 + gap)));
+    const colWidth = (width - gap * (cols - 1)) / cols;
+    const cardHeight = Math.min(250, Math.max(148, colWidth * 0.62 + 50));
+    const rows = Math.max(1, Math.floor((height + gap) / (cardHeight + gap)));
+    const key = `${cols}x${rows}`;
+    const grid = $('libraryGrid');
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    grid.style.height = `${rows * cardHeight + (rows - 1) * gap}px`;
+    const changed = key !== this.layoutKey;
+    this.layoutKey = key;
+    this.pageSize = cols * rows;
+    return changed;
+  },
+
   render() {
     const grid = $('libraryGrid');
-    const list = this.visible();
+    this.layout();
+    const all = this.visible();
+    const pages = Math.max(1, Math.ceil(all.length / this.pageSize));
+    this.page = Math.min(this.page, pages - 1);
+    const start = this.page * this.pageSize;
+    const list = all.slice(start, start + this.pageSize);
+    $('libraryPager').hidden = pages < 2;
+    $('pagerText').textContent = `${start + 1}–${start + list.length} of ${all.length}`;
+    $('pagePrev').disabled = this.page === 0;
+    $('pageNext').disabled = this.page >= pages - 1;
     const total = this.files.length;
     $('libraryCount').hidden = !total;
     $('libraryCount').textContent = total > 99 ? '99+' : String(total);
     $('librarySummary').textContent = total
       ? `${total} file${total === 1 ? '' : 's'} · ${readableSize(this.files.reduce((sum, file) => sum + file.size, 0))}`
-      : 'Everything people have flung to you.';
+      : 'Files your group sends you.';
     for (const button of $('libraryFilters').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.kind === this.filter));
     }
-    $('libraryEmpty').hidden = list.length > 0;
-    grid.hidden = list.length === 0;
+    $('libraryEmpty').hidden = all.length > 0;
+    grid.hidden = all.length === 0;
     $('libraryEmptyTitle').textContent = total ? 'No matches' : 'Nothing here yet';
     $('libraryEmptyHint').textContent = total ? 'Try another search or filter.'
-      : 'Files you accept show up here. Open them right inside Fling, no folder digging.';
+      : 'Files you accept land here. Open them right inside Fling.';
     this.observer ||= new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
@@ -87,10 +120,9 @@ const Library = {
         card = this.card(file);
         this.observer.observe(card);
       }
-      card.dataset.index = String(index);
+      card.dataset.index = String(start + index);
       card.querySelector('.card-time').textContent = relativeTime(file.modified);
       card.classList.toggle('is-new', this.fresh.has(file.name));
-      card.style.setProperty('--i', String(Math.min(index, 14)));
       return card;
     });
     grid.replaceChildren(...cards);
@@ -166,6 +198,7 @@ const Library = {
   },
 
   async openByName(name) {
+    this.filter = 'all';
     if (!this.files.some((file) => file.name === name)) await this.refresh();
     const index = this.files.findIndex((file) => file.name === name);
     if (index < 0) return say('That file is no longer in your save folder.');
@@ -413,11 +446,22 @@ document.addEventListener('keydown', (event) => {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 });
-$('librarySearch').oninput = (event) => { Library.query = event.target.value; Library.render(); };
+$('librarySearch').oninput = (event) => { Library.query = event.target.value; Library.page = 0; Library.render(); };
+$('pagePrev').onclick = () => { Library.page--; Library.render(); };
+$('pageNext').onclick = () => { Library.page++; Library.render(); };
+let wheelLock = 0;
+$('gridWrap').addEventListener('wheel', (event) => {
+  if (Math.abs(event.deltaY) < 20 || $('libraryPager').hidden || Date.now() < wheelLock) return;
+  wheelLock = Date.now() + 450;
+  const next = event.deltaY > 0 ? $('pageNext') : $('pagePrev');
+  if (!next.disabled) next.click();
+}, { passive: true });
+new ResizeObserver(() => { if (!$('viewLibrary').hidden && Library.layout()) Library.render(); }).observe($('gridWrap'));
 $('libraryRefresh').onclick = () => void Library.refresh();
 $('libraryFilters').onclick = (event) => {
   const button = event.target.closest('button[data-kind]');
   if (!button) return;
   Library.filter = button.dataset.kind;
+  Library.page = 0;
   Library.render();
 };

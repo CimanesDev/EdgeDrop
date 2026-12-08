@@ -9,8 +9,13 @@
   <script defer src="edge.js"></script>
 </head>
 <body class="edge native-edge">
+  <div id="edgeGhost" class="edge-ghost" aria-hidden="true">
+    <div class="ghost-row"><span class="ghost-dot"></span><div class="ghost-lines"><span class="ghost-line"></span><span class="ghost-line short"></span></div></div>
+    <div class="ghost-file"></div>
+    <p class="ghost-hint" id="ghostHint">Keep going</p>
+  </div>
   <article id="edgeButton" class="edge-card">
-    <div class="edge-top"><span class="edge-symbol" aria-hidden="true" id="arrow">→</span><div><p class="edge-kicker">Fling to</p><strong id="edgeLabel"></strong></div></div>
+    <div class="edge-top"><span class="edge-symbol" aria-hidden="true" id="arrow">→</span><div><p class="edge-kicker">Send to</p><strong id="edgeLabel"></strong></div></div>
     <p id="edgeFile" class="edge-file"></p>
     <p class="edge-release">Let go to send. They’ll be asked to accept.</p>
   </article>

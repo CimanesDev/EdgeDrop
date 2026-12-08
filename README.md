@@ -8,8 +8,9 @@
 
 - **Received library.** A *Received* tab lists everything in your save folder, with thumbnails, search and type filters. Open any file right inside the app: images, PDFs, video, audio, text and code, and CSV tables. There's no need to dig through Downloads.
 - **Preview after every transfer.** Accepting a file shows a *Just received* card with a large preview and a one-click full viewer. Senders see a thumbnail of what they're sending and a *Delivered* confirmation.
-- **A clearer security check.** The verification code is shown in large type with four matching symbols (for example 🦊 Fox · 🚀 Rocket), both people's avatars, and a plain *Yes, they match* or *They're different* choice. When you're checking several people, tabs replace the old dropdown.
-- **A new look.** An orange and white theme, a new logo, recipient chips, live progress bars, an invite code with a countdown, and toasts in place of status text.
+- **A clearer security check.** The verification code is shown in large type with four matching symbols (for example 🦊 Fox · 🚀 Rocket) and a plain *Codes match* or *They're different* choice. When you're checking several people, tabs replace the old dropdown.
+- **A calmer layout that never scrolls.** A sidebar holds your group, which doubles as the *send to* picker, and your save folder. Every screen fits the window. The library pages through files instead of scrolling. An orange bar marks the edge of the window that faces your partner's screen.
+- **Drag guidance.** When a file drag heads for the sending edge, or passes over Fling, a skeleton target peeks out from that screen edge and fills in as you get closer. It completes into the real drop target when the file reaches the edge.
 
 The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.ps1`, `.msi` and similar) are never opened from Fling, only shown in Explorer. Other files open in their default app only when you choose **Open in app**.
 
@@ -24,8 +25,8 @@ The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.p
 
 1. Extract the Windows ZIP and launch `edgedrop.exe`.
 2. Select **Try the one-PC demo**. In the first window, enter your name and select **Create code**. You can open another demo partner from the setup window before starting the session.
-3. Enter the eight-digit code in each demo partner window and select **Join session**. Compare the code and symbols for each pair, then choose **Yes, they match** on both screens. When several checks are pending, use the name tabs to pick who you are checking.
-4. Select a groupmate chip in **Send to**. Drag a local file from Explorer to the chosen edge. The panel shows the recipient and filename while you drag. Release there or use **Choose file**. Only that recipient gets the offer. They can choose **Accept & save** or **Decline** directly from the notification or in the app.
+3. Enter the eight-digit code in each demo partner window and select **Join session**. Compare the code and symbols for each pair, then choose **Codes match** on both screens. When several checks are pending, use the name tabs to pick who you are checking.
+4. Select a verified groupmate in the sidebar. Drag a local file from Explorer to the chosen edge. The panel shows the recipient and filename while you drag. Release there or use **Choose file**. Only that recipient gets the offer. They can choose **Accept & save** or **Decline** directly from the notification or in the app.
 5. In the receiving window, the *Just received* card previews the new file. **Preview** opens it in the built-in viewer, and **Show in folder** selects it in Explorer. The **Received** tab shows every file in the save folder. **Open folder** in the bottom bar opens the folder itself. **Change…** sets the folder for future transfers. The first demo partner starts with `Downloads\Fling Demo`. Additional demo partners use numbered folders, and the regular app starts with `Downloads\Fling`.
 
 The regular instance starts a loopback-only pairing server for this demo. The default pairing URL reaches only that PC. The window's **X** minimizes Fling to the taskbar, leaving the session active. To exit, choose **⋯ → Quit Fling**. Incoming offers can still be accepted or declined while Fling is minimized.

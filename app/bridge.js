@@ -45,6 +45,7 @@ if (window.__TAURI__) {
     onEdge: on('edge-update'),
     onDrag: on('native-drag'),
     onDragPosition: on('edge-drag-position'),
+    onApproach: on('edge-approach'),
     onNotice: on('incoming-notice'),
     onDecision: on('offer-decision'),
     onDecisionResult: on('offer-decision-result')

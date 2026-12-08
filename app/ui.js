@@ -50,7 +50,7 @@ function outgoing(link) {
   $('txText').hidden = Boolean(shown);
   $('txText').textContent = record
     ? `${record.name} · ${readableSize(record.size)} · To ${link.name} · ${labels[record.phase]}`
-    : 'Nothing on the way yet. Drop a file to send it.';
+    : 'Nothing sent yet.';
   $('txFile').hidden = !shown;
   if (shown) {
     $('txName').textContent = shown.name;
@@ -74,13 +74,13 @@ function incoming(link) {
   const record = link?.rx;
   const offered = record?.phase === 'offered';
   $('rxText').hidden = Boolean(record);
-  $('rxText').textContent = record ? `${record.name} · From ${link.name}` : 'No incoming files. Offers from groupmates appear here.';
+  $('rxText').textContent = record ? `${record.name} · From ${link.name}` : 'Offers from your group appear here.';
   $('rxPreview').hidden = !record;
   $('rxFilename').textContent = record?.name || '';
   $('rxFilename').title = record?.name || '';
   $('rxSender').textContent = record ? `From ${link.name} · ${readableSize(record.size)}` : '';
   showThumbnail($('rxImage'), $('rxType'), record);
-  const phase = record ? (offered ? 'Needs your OK' : labels[record.phase]) : '';
+  const phase = record ? (offered ? 'Waiting for you' : labels[record.phase]) : '';
   $('rxPhase').hidden = !phase;
   $('rxPhase').textContent = phase;
   $('rxPhase').dataset.tone = offered ? 'wait' : 'live';
@@ -95,59 +95,61 @@ function incoming(link) {
   $('incomingCard').classList.toggle('active', Boolean(record) && !offered);
 }
 
-function renderMembers() {
-  const people = [...group.links.values()].filter((link) => link.name && link.state !== 'idle');
-  const fingerprint = JSON.stringify([myName, people.map((link) => [link.id, link.name, link.state])]);
-  const box = $('members');
-  if (box.dataset.fingerprint === fingerprint) return;
-  box.dataset.fingerprint = fingerprint;
-  const chip = (name, state, label) => {
-    const item = document.createElement('span');
-    item.className = `member ${state}`;
-    item.title = label;
-    const avatar = document.createElement('span');
-    avatar.className = 'avatar';
-    paintAvatar(avatar, name);
-    item.append(avatar);
-    return item;
-  };
-  box.replaceChildren(chip(myName || 'You', 'self', `${myName || 'You'} (you)`),
-    ...people.map((link) => chip(link.name, link.state,
-      `${link.name} · ${link.state === 'ready' ? 'verified' : link.state === 'verify' ? 'needs a code check' : 'connecting'}`)));
-}
+const STATE_TEXT = { ready: 'Verified', verify: 'Check code', connecting: 'Connecting…' };
 
-function renderRecipients() {
+function renderMembers() {
+  const inRoom = group.state === 'room';
+  const people = [...group.links.values()].filter((link) => link.name && link.state !== 'idle');
   const active = group.active;
   const selected = group.selected;
   options($('recipient'), active.map((link) => [link.id, link.name]), selected?.id);
-  const box = $('recipientChips');
-  const fingerprint = JSON.stringify([active.map((link) => [link.id, link.name, Boolean(link.tx)]), selected?.id]);
+  $('membersEmpty').hidden = inRoom;
+  const box = $('members');
+  box.hidden = !inRoom;
+  const fingerprint = JSON.stringify([inRoom, myName, people.map((link) => [link.id, link.name, link.state]), selected?.id]);
   if (box.dataset.fingerprint === fingerprint) return;
   box.dataset.fingerprint = fingerprint;
-  box.replaceChildren(...active.map((link) => {
-    const button = document.createElement('button');
-    button.className = 'chip';
-    button.setAttribute('role', 'radio');
-    button.setAttribute('aria-checked', String(link.id === selected?.id));
-    button.tabIndex = link.id === selected?.id ? 0 : -1;
+  if (!inRoom) { box.replaceChildren(); return; }
+  const row = (tag, name, state, label) => {
+    const item = document.createElement(tag);
+    item.className = 'member';
+    item.dataset.state = state;
     const avatar = document.createElement('span');
-    avatar.className = 'avatar sm';
-    paintAvatar(avatar, link.name);
-    const name = document.createElement('span');
-    name.textContent = link.name;
-    button.append(avatar, name);
-    button.onclick = () => { group.target = link.id; update(); };
-    button.onkeydown = (event) => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    avatar.className = 'avatar';
+    paintAvatar(avatar, name);
+    const text = document.createElement('span');
+    text.className = 'member-name';
+    text.textContent = name;
+    const note = document.createElement('span');
+    note.className = 'member-state';
+    note.textContent = label;
+    item.append(avatar, text, note);
+    return item;
+  };
+  const self = row('div', myName || 'You', 'self', 'You');
+  const rows = people.map((link) => {
+    if (link.state !== 'ready') {
+      const item = row(link.state === 'verify' ? 'button' : 'div', link.name, link.state, STATE_TEXT[link.state] || '');
+      if (link.state === 'verify') item.onclick = () => { group.verifyId = link.id; showView('share'); };
+      return item;
+    }
+    const checked = link.id === selected?.id;
+    const item = row('button', link.name, 'ready', checked ? 'Sending to' : 'Verified');
+    item.setAttribute('role', 'radio');
+    item.setAttribute('aria-checked', String(checked));
+    item.tabIndex = checked ? 0 : -1;
+    item.onclick = () => { group.target = link.id; update(); };
+    item.onkeydown = (event) => {
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
       event.preventDefault();
-      const index = active.findIndex((item) => item.id === link.id);
-      const next = active[(index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + active.length) % active.length];
-      group.target = next.id;
+      const index = active.findIndex((entry) => entry.id === link.id);
+      group.target = active[(index + (event.key === 'ArrowUp' ? -1 : 1) + active.length) % active.length].id;
       update();
       requestAnimationFrame(() => box.querySelector('[aria-checked="true"]')?.focus());
     };
-    return button;
-  }));
+    return item;
+  });
+  box.replaceChildren(self, ...rows);
 }
 
 function renderVerify(pending) {
@@ -158,7 +160,6 @@ function renderVerify(pending) {
   $('verifyNameShort').textContent = pending.name || '';
   $('verifyNameInline').textContent = pending.name || '';
   paintAvatar($('verifyAvatar'), pending.name);
-  paintAvatar($('verifyYou'), myName || 'You');
   $('verifyFirst').textContent = code.slice(0, 4);
   $('verifyLast').textContent = code.slice(4);
   const glyphs = glyphsFor(code);
@@ -166,7 +167,7 @@ function renderVerify(pending) {
   if ($('verifyGlyphs').dataset.key !== glyphKey) {
     $('verifyGlyphs').dataset.key = glyphKey;
     $('verifyGlyphs').replaceChildren(...glyphs.map(([emoji, word]) => {
-      const item = document.createElement('span');
+      const item = document.createElement('li');
       item.className = 'glyph';
       const icon = document.createElement('i');
       icon.textContent = emoji;
@@ -202,9 +203,9 @@ function renderVerify(pending) {
   const waiting = Boolean(pending.confirmed);
   $('verify').classList.toggle('confirmed', waiting);
   $('confirm').disabled = waiting;
-  $('confirmLabel').textContent = waiting ? `Waiting for ${pending.name}…` : 'Yes, they match';
+  $('confirmLabel').textContent = waiting ? `Waiting for ${pending.name}…` : 'Codes match';
   $('verifyWait').hidden = !waiting;
-  $('verifyWaitText').textContent = `You confirmed. Waiting for ${pending.name} to tap “Yes, they match” on their screen.`;
+  $('verifyWaitText').textContent = `You confirmed. ${pending.name} needs to confirm on their screen too.`;
 }
 
 function renderInvite() {
@@ -223,8 +224,7 @@ function renderInvite() {
   if (code && group.inviteEnds) {
     const left = Math.max(0, group.inviteEnds - Date.now());
     const seconds = Math.ceil(left / 1000);
-    const local = /^ws:\/\//i.test($('endpoint').value.trim());
-    $('roomHint').textContent = `${local ? 'Works on this PC' : 'Share it with your group'} · expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    $('roomHint').textContent = `Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     $('inviteBar').style.transform = `scaleX(${left / 180_000})`;
   }
 }
@@ -232,12 +232,13 @@ function renderInvite() {
 function renderSaved() {
   const saved = group.saved;
   const key = saved ? `${saved.name}|${saved.at}` : '';
-  $('savedCard').hidden = !saved || dismissedSaved === key;
+  $('savedCard').hidden = !saved || dismissedSaved === key || Boolean(group.incoming?.rx);
   if (!saved || key === savedKey) return;
   savedKey = key;
   $('savedName').textContent = `Saved ${saved.name}`;
+  $('savedName').title = saved.name;
   $('savedPath').textContent = saved.folder || '';
-  $('savedFrom').textContent = saved.from ? ` from ${saved.from}` : '';
+  $('savedFrom').textContent = saved.from ? ` · from ${saved.from}` : '';
   showThumbnail($('savedImage'), $('savedType'), saved);
   Library.fresh.add(saved.name);
   void Library.refresh().then(async () => {
@@ -268,35 +269,37 @@ function renderToast() {
 function render() {
   const { state } = group;
   const inRoom = state === 'room';
-  const local = /^ws:\/\//i.test($('endpoint').value.trim());
   const selected = group.selected;
   const pending = group.verifying;
-  const status = state === 'idle' ? (local ? 'Local demo' : 'Pairing service set') :
-    (inRoom ? (selected ? 'Connected' : 'Waiting for groupmates') : 'Connecting');
+  const status = state === 'idle' ? 'Offline' : inRoom ? (selected ? 'Connected' : 'Waiting') : 'Connecting…';
   $('setup').hidden = state !== 'idle';
   $('pairing').hidden = state !== 'connecting';
   $('connected').hidden = !inRoom;
   $('sharing').hidden = !selected;
+  $('connected').dataset.mode = pending ? 'verify' : selected ? 'share' : 'solo';
   $('waiting').hidden = Boolean(selected || pending);
   $('waitingHint').textContent = group.code
-    ? 'Share the code above. When someone joins, you’ll both check a quick security code.'
-    : 'Ask the host for a fresh code if nobody has joined yet.';
+    ? 'Read this code out to your group. Each person who joins checks a short security code with you.'
+    : [...group.links.values()].some((link) => link.state === 'connecting')
+      ? 'Someone is joining. Connecting your laptops…'
+      : 'Waiting for someone to join. If the code expired, end the session and start a new one.';
   $('status').textContent = status;
   $('status').dataset.state = selected ? 'ready' : state === 'idle' ? 'idle' : 'busy';
-  $('partner').textContent = selected ? `${group.active.length} verified groupmate${group.active.length === 1 ? '' : 's'} · files go straight between laptops` :
-    pending ? 'One quick check before you can share.' : 'Nobody’s verified yet.';
+  $('partner').textContent = selected ? `${group.active.length} verified · files go straight between laptops` :
+    pending ? 'One quick check before you can share files.' : 'Nobody has joined yet.';
   renderMembers();
   renderInvite();
   renderVerify(pending);
   renderToast();
   $('left').setAttribute('aria-pressed', String(group.side === 'left'));
   $('right').setAttribute('aria-pressed', String(group.side === 'right'));
-  $('handoff').classList.toggle('left', group.side === 'left');
-  $('dropTitle').textContent = selected ? `Fling a file to ${selected.name}` : 'Send a file';
-  $('dropHint').textContent = `Drop it here, or drag it off the ${group.side} edge of your screen · up to 100 MB`;
+  $('dropArea').dataset.side = group.side;
+  if (selected) paintAvatar($('dropAvatar'), selected.name);
+  $('dropTitle').textContent = selected ? `Send to ${selected.name}` : 'Send a file';
+  $('dropHint').textContent = `Drop a file here, or drag it off the ${group.side} edge of your screen. Up to 100\u00a0MB.`;
+  $('dropOverlayText').textContent = selected ? `Release to send to ${selected.name}` : 'Release to send';
   $('choose').disabled = Boolean(group.sending) || loading;
   $('dropArea').classList.toggle('busy', Boolean(group.sending));
-  renderRecipients();
   const queued = group.queued;
   if (!queued.length && hadOffers) void api.dismissNotice().catch(() => {});
   hadOffers = queued.length > 0;
@@ -306,6 +309,7 @@ function render() {
   outgoing(group.sending);
   incoming(group.incoming);
   $('tabShare').classList.toggle('attention', view !== 'share' && (queued.length > 0 || Boolean(pending)));
+  document.title = queued.length ? `(${queued.length}) Fling` : 'Fling';
   $('folderPath').textContent = folder || 'Loading folder…';
   $('folderPath').title = folder;
   renderSaved();
@@ -325,7 +329,7 @@ function showView(next) {
   $('viewLibrary').hidden = share;
   $('tabShare').setAttribute('aria-selected', String(share));
   $('tabLibrary').setAttribute('aria-selected', String(!share));
-  if (!share) void Library.refresh();
+  if (!share) { Library.render(); void Library.refresh(); }
   update();
 }
 
@@ -336,11 +340,11 @@ function run(action) {
 function pair(kind) {
   const name = $('name').value.trim();
   const code = $('code').value.replace(/\D/g, '');
-  if (!name) { $('name').focus(); $('name').classList.add('shake'); return group.status('idle', 'Enter your name first.'); }
+  if (!name) { $('name').focus(); $('name').classList.add('shake'); return group.status('idle', 'Enter your name so your group knows who you are.'); }
   if (kind === 'join' && !/^\d{8}$/.test(code)) {
     $('code').focus();
     $('code').classList.add('shake');
-    return group.status('idle', 'Enter the eight-digit session code.');
+    return group.status('idle', 'Enter all 8 digits of the session code.');
   }
   myName = name;
   localStorage.setItem('edgeDropEndpoint', $('endpoint').value.trim());
