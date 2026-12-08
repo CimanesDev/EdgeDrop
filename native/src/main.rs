@@ -228,6 +228,8 @@ struct Files {
     packed: HashMap<String, PathBuf>,
     incoming: HashMap<String, Incoming>,
     saved: Option<PathBuf>,
+    /// Zips received in this run, the only archives the page may ask to unpack.
+    received_zips: std::collections::HashSet<String>,
     edge: Option<Edge>,
     /// Bumped on every group change, so a drop can tell the targets moved mid-drag.
     generation: u64,
@@ -578,7 +580,12 @@ async fn finish_file(window: WebviewWindow, id: String, digest: String) -> Resul
             .parent()
             .ok_or("Could not locate the saved folder.")?
             .to_path_buf();
-        state.files.lock().map_err(message)?.saved = Some(path);
+        let mut files = state.files.lock().map_err(message)?;
+        if name.to_ascii_lowercase().ends_with(".zip") {
+            files.received_zips.insert(name.clone());
+        }
+        files.saved = Some(path);
+        drop(files);
         Ok(serde_json::json!({ "name": name, "folder": folder }))
     })
     .await
@@ -1459,8 +1466,10 @@ async fn send_clipboard_image(window: WebviewWindow, recipient: String, name: St
 #[tauri::command]
 async fn unpack_folder(window: WebviewWindow, name: String) -> Result<String, String> {
     only_main(&window)?;
-    if !name.to_ascii_lowercase().ends_with(".zip") {
-        return Err("Not a folder archive.".into());
+    let state = window.state::<AppState>();
+    // Only an archive that just arrived, never any zip already in the save folder.
+    if !state.files.lock().map_err(message)?.received_zips.remove(&name) {
+        return Err("Not a received folder.".into());
     }
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {

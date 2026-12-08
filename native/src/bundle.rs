@@ -37,7 +37,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, bool)>, total: &mut u64
         } else if kind.is_file() {
             *total += entry.metadata()?.len();
             if *total > PACK_LIMIT {
-                return Err(error("That folder is too big to send. Folders can be up to 100 MB once zipped."));
+                return Err(error("That folder is too big to send. Folders can hold up to 400 MB of files."));
             }
             out.push((relative, false));
         }
