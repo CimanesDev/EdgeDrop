@@ -652,6 +652,12 @@ body.minimal .edge-line {
   opacity: 0; transform: translateX(8px); transform-origin: right center;
   transition: opacity .18s var(--ease-out), transform .22s var(--ease-out), width .18s var(--ease-out), box-shadow .18s ease;
 }
+/* With one person the whole edge is theirs, so the bar follows the pointer, kept on screen. */
+body.minimal .edge-slot:only-child .edge-line {
+  bottom: auto; margin-block: 0; height: min(calc(100% - 24px), 26vh);
+  top: clamp(12px, calc(var(--y, 50%) - 13vh), calc(100% - 12px - min(calc(100% - 24px), 26vh)));
+  transition: opacity .18s var(--ease-out), transform .22s var(--ease-out), width .18s var(--ease-out), box-shadow .18s ease, top .14s var(--ease-out);
+}
 body.minimal[data-side="left"] .edge-line { right: auto; left: 3px; transform: translateX(-8px); }
 /* Several people on one side: each gets a segment, with a clear gap; the one you would drop on stands out. */
 body.minimal.show .edge-line { opacity: calc(.3 + var(--p) * .25); transform: none; }
