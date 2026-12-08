@@ -151,8 +151,11 @@ class Peer {
     this.message = '';
     this.arm(tx, () => this.cancelTx('The offer timed out.'));
     this.update();
-    const thumbnail = this.remotePreview ? imagePreview(await api.thumbnail().catch(() => null)) : null;
+    // Always make a local preview for the sender's own screen; share it only with peers that support previews.
+    const preview = imagePreview(await api.thumbnail().catch(() => null));
+    const thumbnail = this.remotePreview ? preview : null;
     if (this.tx !== tx || this.state !== 'ready') return;
+    tx.preview = preview;
     tx.phase = 'offered';
     this.arm(tx, () => this.cancelTx('The offer timed out.'));
     this.send({ kind: 'offer', id: tx.id, name: tx.name, size: tx.size, ...(thumbnail ? { thumbnail } : {}) });
@@ -270,7 +273,7 @@ class Peer {
           if (this.rx !== rx) return;
           this.send({ kind: 'complete', id: rx.id });
           this.clearRx();
-          this.owner.saved = saved;
+          this.owner.saved = { ...saved, from: this.name, thumbnail: rx.thumbnail, size: rx.size, at: Date.now() };
           this.message = `Saved ${saved.name}`;
           this.update();
         } catch {
@@ -280,6 +283,7 @@ class Peer {
       case 'complete':
         if (tx?.phase !== 'verifying') return;
         this.clearTx();
+        this.owner.lastSent = { name: tx.name, size: tx.size, preview: tx.preview, to: this.name, at: Date.now() };
         this.message = `Sent ${tx.name}`;
         this.update();
         return;

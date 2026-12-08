@@ -43,6 +43,26 @@ fn select_file(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Open a file with its default Windows handler. Callers must refuse executable types.
+pub fn open(file: &Path) -> io::Result<()> {
+    let verb: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+    let handle = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            verb.as_ptr(),
+            wide(file).as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if handle as isize > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::other("Windows has no app to open this file."))
+    }
+}
+
 pub fn show(folder: &Path, file: Option<&Path>) -> io::Result<()> {
     if let Some(file) = file {
         if file.is_file() && select_file(file).is_ok() {

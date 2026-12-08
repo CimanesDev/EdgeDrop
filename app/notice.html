@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src ipc: http://ipc.localhost; base-uri 'none'">
-  <title>EdgeDrop file offer</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; base-uri 'none'">
+  <title>Fling file offer</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="bridge.js"></script>
   <script defer src="file-view.js"></script>
@@ -12,8 +12,9 @@
 <body class="notice">
   <article class="action-toast">
     <div class="toast-head">
+      <img src="assets/logo.svg" alt="">
       <p id="noticeTitle">Incoming file</p>
-      <button id="dismiss" aria-label="Dismiss notification">×</button>
+      <button id="dismiss" aria-label="Dismiss notification"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
     </div>
     <div class="toast-file">
       <img id="noticeImage" alt="Image preview" hidden>
@@ -21,8 +22,8 @@
       <div><strong id="noticeName"></strong><p id="noticeMeta"></p></div>
     </div>
     <div class="toast-actions">
-      <button id="review" class="quiet">Open EdgeDrop</button>
-      <button id="declineNotice">Decline</button>
+      <button id="review" class="ghost">Open Fling</button>
+      <button id="declineNotice" class="soft">Decline</button>
       <button id="acceptNotice" class="primary">Accept &amp; save</button>
     </div>
     <p id="noticeStatus" class="sr-only" role="status"></p>

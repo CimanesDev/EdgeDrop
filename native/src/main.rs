@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
 mod explorer;
+mod library;
 mod preview;
 mod storage;
 
@@ -71,6 +72,7 @@ struct AppState {
     notice_generation: AtomicU64,
     demo_count: AtomicU64,
     demo_port: u16,
+    thumbs: Mutex<()>,
 }
 
 fn only_main(window: &WebviewWindow) -> Result<(), String> {
@@ -87,7 +89,7 @@ fn message(error: impl std::fmt::Display) -> String {
 fn stage(state: &AppState, path: PathBuf, expected: Option<String>) -> Result<Staged, String> {
     let mut files = state.files.lock().map_err(message)?;
     if files.source.is_some() {
-        return Err("Pair with your classmate and finish the current outgoing file first.".into());
+        return Err("Finish the current outgoing file first.".into());
     }
     let recipient = files
         .edge
@@ -264,6 +266,83 @@ async fn reveal(window: WebviewWindow, latest: bool) -> Result<(), String> {
     .map_err(message)?
 }
 
+fn library_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
+    let folder = app.state::<AppState>().folder.lock().map_err(message)?.clone();
+    library::resolve(&folder, name).map_err(message)
+}
+
+#[tauri::command]
+async fn library_list(window: WebviewWindow) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app.state::<AppState>().folder.lock().map_err(message)?.clone();
+        let files = library::list(&folder).map_err(message)?;
+        Ok(serde_json::json!({ "folder": folder, "files": files }))
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn library_thumbnail(window: WebviewWindow, name: String) -> Result<Option<String>, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = library_file(&app, &name)?;
+        // Decode one image at a time so a folder of large photos cannot exhaust memory.
+        let state = app.state::<AppState>();
+        let _turn = state.thumbs.lock().map_err(message)?;
+        Ok(library::thumbnail_source(&path).and_then(preview::library))
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn library_read(
+    window: WebviewWindow,
+    name: String,
+    limit: Option<u64>,
+) -> Result<Response, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = library_file(&app, &name)?;
+        library::read(&path, limit).map(Response::new).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn library_open(window: WebviewWindow, name: String) -> Result<(), String> {
+    only_main(&window)?;
+    if !library::launchable(&name) {
+        return Err("This file type can run code, so Fling only shows it in its folder.".into());
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = library_file(&app, &name)?;
+        explorer::open(&path).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn library_reveal(window: WebviewWindow, name: String) -> Result<(), String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = library_file(&app, &name)?;
+        let folder = path.parent().ok_or("Missing folder.")?.to_path_buf();
+        explorer::show(&folder, Some(&path)).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
 #[tauri::command]
 async fn source_thumbnail(window: WebviewWindow) -> Result<Option<String>, String> {
     only_main(&window)?;
@@ -292,7 +371,7 @@ async fn choose_folder(window: WebviewWindow) -> Result<Option<PathBuf>, String>
         let current = state.folder.lock().map_err(message)?.clone();
         let select = || {
             rfd::FileDialog::new()
-                .set_title("Choose where EdgeDrop saves files")
+                .set_title("Choose where Fling saves files")
                 .set_directory(current)
                 .pick_folder()
         };
@@ -485,8 +564,8 @@ fn notify_offer(window: WebviewWindow, notice: Notice) -> Result<(), String> {
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
     let inset = (18.0 * scale) as i32;
-    let width = (382.0 * scale) as u32;
-    let height = (166.0 * scale) as u32;
+    let width = (392.0 * scale) as u32;
+    let height = (184.0 * scale) as u32;
     toast
         .set_size(PhysicalSize::new(width, height))
         .map_err(message)?;
@@ -525,7 +604,7 @@ fn notice_decision(window: WebviewWindow, id: String, accept: bool) -> Result<()
     let main = window
         .app_handle()
         .get_webview_window("main")
-        .ok_or("EdgeDrop is closed.")?;
+        .ok_or("Fling is closed.")?;
     main.emit(
         "offer-decision",
         serde_json::json!({ "id": id, "accept": accept }),
@@ -698,9 +777,9 @@ fn main() {
                 .map(|path| path.join("received"))
                 .unwrap_or(app.path().download_dir()?)
                 .join(match index {
-                    0 => "EdgeDrop".into(),
-                    1 => "EdgeDrop Demo".into(),
-                    _ => format!("EdgeDrop Demo {index}"),
+                    0 => "Fling".into(),
+                    1 => "Fling Demo".into(),
+                    _ => format!("Fling Demo {index}"),
                 });
             let settings = directory.join("edgedrop-save-folder.json");
             let folder = fs::read(&settings)
@@ -717,20 +796,21 @@ fn main() {
                 notice_generation: AtomicU64::new(0),
                 demo_count: AtomicU64::new(0),
                 demo_port,
+                thumbs: Mutex::new(()),
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(if demo_peer {
-                    "EdgeDrop · Demo partner"
+                    "Fling · Demo partner"
                 } else {
-                    "EdgeDrop"
+                    "Fling"
                 })
                 .data_directory(directory.clone())
                 .on_navigation(local_page)
-                .inner_size(720.0, 688.0)
-                .min_inner_size(515.0, 520.0)
+                .inner_size(940.0, 720.0)
+                .min_inner_size(600.0, 560.0)
                 .build()?;
             WebviewWindowBuilder::new(app, "edge", WebviewUrl::App("edge.html".into()))
-                .title("EdgeDrop screen edge")
+                .title("Fling screen edge")
                 .data_directory(directory.clone())
                 .on_navigation(local_page)
                 .decorations(false)
@@ -744,7 +824,7 @@ fn main() {
                 .inner_size(218.0, 166.0)
                 .build()?;
             WebviewWindowBuilder::new(app, "notice", WebviewUrl::App("notice.html".into()))
-                .title("EdgeDrop incoming file")
+                .title("Fling incoming file")
                 .data_directory(directory)
                 .on_navigation(local_page)
                 .decorations(false)
@@ -809,10 +889,15 @@ fn main() {
             quit_app,
             set_edge,
             show_home,
-            launch_demo
+            launch_demo,
+            library_list,
+            library_thumbnail,
+            library_read,
+            library_open,
+            library_reveal
         ])
         .run(tauri::generate_context!())
-        .expect("Could not start EdgeDrop");
+        .expect("Could not start Fling");
 }
 
 fn local_page(url: &tauri::Url) -> bool {

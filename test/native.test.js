@@ -210,7 +210,7 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       }
       throw error;
     }
-    const savedFolder = process.env.EDGEDROP_TEST_QA ? custom : path.join(root, 'received', 'EdgeDrop Demo 2');
+    const savedFolder = process.env.EDGEDROP_TEST_QA ? custom : path.join(root, 'received', 'Fling Demo 2');
     const saved = path.join(savedFolder, 'class-project.png');
     assert.deepEqual(await fs.readFile(saved), bytes);
     await noor.page.getByText('Saved class-project.png', { exact: true }).first().waitFor();

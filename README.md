@@ -1,25 +1,36 @@
-# EdgeDrop
+<p align="center"><img src="app/assets/logo-512.png" width="96" alt="Fling logo"></p>
 
-EdgeDrop is a Windows prototype for sharing files with up to five groupmates in one session. Choose a recipient, then drag a file to the screen edge. Each person keeps their own cursor. Each device sends and receives one file up to 100 MiB at a time. Folders and virtual attachments must be saved as regular files before sharing.
+# Fling
+
+*Formerly EdgeDrop.* Fling is a Windows app for tossing files to up to five groupmates in one session. Pair with a code, check a short security code together, then drag a file off the edge of your screen. It lands on theirs, and they choose whether to accept it.
+
+**What's new in Fling**
+
+- **Received library.** A *Received* tab lists everything in your save folder, with thumbnails, search and type filters. Open any file right inside the app: images, PDFs, video, audio, text and code, and CSV tables. There's no need to dig through Downloads.
+- **Preview after every transfer.** Accepting a file shows a *Just received* card with a large preview and a one-click full viewer. Senders see a thumbnail of what they're sending and a *Delivered* confirmation.
+- **A clearer security check.** The verification code is shown in large type with four matching symbols (for example 🦊 Fox · 🚀 Rocket), both people's avatars, and a plain *Yes, they match* or *They're different* choice. When you're checking several people, tabs replace the old dropdown.
+- **A new look.** An orange and white theme, a new logo, recipient chips, live progress bars, an invite code with a countdown, and toasts in place of status text.
+
+The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.ps1`, `.msi` and similar) are never opened from Fling, only shown in Explorer. Other files open in their default app only when you choose **Open in app**.
 
 ## Requirements
 
-- A 64-bit Windows PC with Microsoft's WebView2 Runtime already installed. The packaged app launched and two local clients transferred a file in testing on Windows 10 Pro, build 19045. EdgeDrop uses the system runtime and runs as an unsigned portable app.
+- A 64-bit Windows PC with Microsoft's WebView2 Runtime already installed. The packaged app launched and two local clients transferred a file in testing on Windows 10 Pro, build 19045. Fling uses the system runtime and runs as an unsigned portable app.
 - An app copy on each laptop. You can try the one-PC demo offline.
 - For two laptops, both must be able to reach the same secure pairing service. They can use different Wi-Fi networks. If the laptops cannot reach each other directly, a configured TURN relay is required and both networks must allow it.
 - A writable Windows Downloads folder on a filesystem that supports hard links and NTFS alternate data streams. Incoming files are saved there with an internet zone marker.
 
 ## Try it on one PC
 
-1. Extract the Windows ZIP and launch `EdgeDrop.exe`.
+1. Extract the Windows ZIP and launch `edgedrop.exe`.
 2. Select **Try the one-PC demo**. In the first window, enter your name and select **Create code**. You can open another demo partner from the setup window before starting the session.
-3. Enter the eight-digit code in each demo partner window and select **Join session**. Compare the verification code for each pair and confirm on both screens. When several checks are pending, use the verification menu to choose who you are comparing codes with.
-4. Select a groupmate in **Send to**. Drag a local file from Explorer to the chosen edge. The panel shows the recipient and filename while you drag. Release there or use **Choose file**. Only that recipient gets the offer. They can choose **Accept & save** or **Decline** directly from the notification or in the app.
-5. In the receiving window, **Open folder** opens its current save folder. After a transfer, **Show in folder** selects the last received file. **Change…** sets the folder for future transfers. The first demo partner starts with `Downloads\EdgeDrop Demo`. Additional demo partners use numbered folders, and the regular app starts with `Downloads\EdgeDrop`.
+3. Enter the eight-digit code in each demo partner window and select **Join session**. Compare the code and symbols for each pair, then choose **Yes, they match** on both screens. When several checks are pending, use the name tabs to pick who you are checking.
+4. Select a groupmate chip in **Send to**. Drag a local file from Explorer to the chosen edge. The panel shows the recipient and filename while you drag. Release there or use **Choose file**. Only that recipient gets the offer. They can choose **Accept & save** or **Decline** directly from the notification or in the app.
+5. In the receiving window, the *Just received* card previews the new file. **Preview** opens it in the built-in viewer, and **Show in folder** selects it in Explorer. The **Received** tab shows every file in the save folder. **Open folder** in the bottom bar opens the folder itself. **Change…** sets the folder for future transfers. The first demo partner starts with `Downloads\Fling Demo`. Additional demo partners use numbered folders, and the regular app starts with `Downloads\Fling`.
 
-The regular instance starts a loopback-only pairing server for this demo. The default pairing URL reaches only that PC. The window's **X** minimizes EdgeDrop to the taskbar, leaving the session active. To exit, choose **⋯ → Quit EdgeDrop**. Incoming offers can still be accepted or declined while EdgeDrop is minimized.
+The regular instance starts a loopback-only pairing server for this demo. The default pairing URL reaches only that PC. The window's **X** minimizes Fling to the taskbar, leaving the session active. To exit, choose **⋯ → Quit Fling**. Incoming offers can still be accepted or declined while Fling is minimized.
 
-On current builds, offers show a thumbnail for supported PNG, JPEG, and WebP files up to 4 MiB. Bigger images and other files show their name, type, and size. A thumbnail is a small copy shared with the chosen recipient before they decide. EdgeDrop decodes the source to make a separate JPEG thumbnail. It does not open the actual file on the receiver.
+On current builds, offers show a thumbnail for supported PNG, JPEG, and WebP files up to 4 MiB. Bigger images and other files show their name, type, and size. A thumbnail is a small copy shared with the chosen recipient before they decide. Fling decodes the source to make a separate JPEG thumbnail. It does not open the actual file on the receiver.
 
 ## Use it on two laptops
 

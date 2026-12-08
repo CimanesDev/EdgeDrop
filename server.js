@@ -101,7 +101,7 @@ function createServer({ turnUrls = [], turnSecret, stunUrl = '', trustProxy = fa
       }
       if (msg.kind !== 'create' && msg.kind !== 'join') return error(ws, 'Invalid pairing request.');
       if (ws.room) return error(ws, 'End the current session first.');
-      if (msg.version !== 2) return error(ws, 'Update EdgeDrop on both computers.');
+      if (msg.version !== 2) return error(ws, 'Update Fling on both computers.');
       if (!gate(ws.ip)) return error(ws, 'Too many pairing attempts. Try again in a minute.');
       const name = typeof msg.name === 'string' ? msg.name.trim() : '';
       if (!name || name.length > 32 || /[\p{C}]/u.test(name)) return error(ws, 'Enter a valid name.');

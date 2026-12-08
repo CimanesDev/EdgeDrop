@@ -33,6 +33,13 @@ if (window.__TAURI__) {
     quit: () => call('quit_app'),
     demo: () => call('launch_demo'),
     showHome: () => call('show_home'),
+    library: () => call('library_list'),
+    libraryThumbnail: (name) => call('library_thumbnail', { name }),
+    async libraryRead(name, limit) {
+      return new Uint8Array(await call('library_read', limit == null ? { name } : { name, limit }));
+    },
+    libraryOpen: (name) => call('library_open', { name }),
+    libraryReveal: (name) => call('library_reveal', { name }),
     onOffer: on('native-offer'),
     onError: on('native-error'),
     onEdge: on('edge-update'),

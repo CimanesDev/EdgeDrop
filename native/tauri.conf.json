@@ -1,12 +1,12 @@
 {
-  "productName": "EdgeDrop",
+  "productName": "Fling",
   "version": "0.4.0",
   "identifier": "local.edgedrop.desktop",
   "build": {"frontendDist":"../app"},
   "app": {
     "withGlobalTauri": true,
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src ipc: http://ipc.localhost wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }

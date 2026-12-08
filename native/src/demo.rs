@@ -106,7 +106,7 @@ impl Sessions {
                 if msg["version"] != 2 {
                     self.send(
                         id,
-                        json!({"kind":"error","message":"Update EdgeDrop on both computers."}),
+                        json!({"kind":"error","message":"Update Fling on both computers."}),
                     );
                     return;
                 }
