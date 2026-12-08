@@ -1,6 +1,6 @@
 {
   "name": "edgedrop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Direct file handoff between nearby laptops",
   "main": "server.js",
   "directories": {
@@ -11,7 +11,7 @@
     "server": "node server.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "CimanesDev",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

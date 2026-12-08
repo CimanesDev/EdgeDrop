@@ -30,6 +30,9 @@ use windows_sys::Win32::{
 };
 
 const SIDES: [&str; 2] = ["left", "right"];
+/// Tauri's default WebView2 flags, plus real local addresses in WebRTC candidates.
+/// Without that, WebView2 hides them behind mDNS names that other PCs often cannot resolve.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcHideLocalIpsWithMdns";
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 struct Person {
@@ -173,6 +176,8 @@ struct AppState {
     notice_generation: AtomicU64,
     demo_count: AtomicU64,
     demo_port: u16,
+    /// Whether this PC hosts sessions for other devices on the local network.
+    lan: bool,
     thumbs: Mutex<()>,
 }
 
@@ -204,7 +209,65 @@ fn stage(state: &AppState, path: PathBuf, recipient: String) -> Result<Staged, S
 fn config(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     only_main(&window)?;
     let folder = state.folder.lock().map_err(message)?;
-    Ok(serde_json::json!({"demo": state.demo, "folder":*folder, "demoPort":state.demo_port}))
+    Ok(serde_json::json!({"demo": state.demo, "folder":*folder, "demoPort":state.demo_port,
+        "lan": state.lan, "addresses": lan_addresses()}))
+}
+
+/// This PC's addresses on private networks, for joiners who type the host's address by hand.
+fn lan_addresses() -> Vec<String> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|interface| match interface.ip() {
+            std::net::IpAddr::V4(ip) if ip.is_private() && !interface.is_loopback() => Some(ip.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Asks the local network, by UDP broadcast, which Fling is hosting this code.
+/// Returns that host's pairing address, or None when nobody answers in time.
+#[tauri::command]
+async fn lan_find(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    code: String,
+) -> Result<Option<String>, String> {
+    only_main(&window)?;
+    if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Enter all 8 digits of the session code.".into());
+    }
+    let port = demo::discovery_port(state.demo_port);
+    let socket = tokio::net::UdpSocket::bind(("0.0.0.0", 0)).await.map_err(message)?;
+    socket.set_broadcast(true).map_err(message)?;
+    let mut targets = vec![std::net::Ipv4Addr::BROADCAST, std::net::Ipv4Addr::LOCALHOST];
+    for interface in if_addrs::get_if_addrs().unwrap_or_default() {
+        if let if_addrs::IfAddr::V4(v4) = interface.addr {
+            if let Some(broadcast) = v4.broadcast {
+                targets.push(broadcast);
+            }
+        }
+    }
+    let ask = serde_json::json!({"fling":1, "code":code}).to_string();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(3000);
+    let mut buffer = [0u8; 256];
+    while tokio::time::Instant::now() < deadline {
+        for target in &targets {
+            let _ = socket.send_to(ask.as_bytes(), (*target, port)).await;
+        }
+        let round = tokio::time::Instant::now() + std::time::Duration::from_millis(500);
+        while let Ok(Ok((size, from))) = tokio::time::timeout_at(round, socket.recv_from(&mut buffer)).await {
+            let Ok(reply) = serde_json::from_slice::<serde_json::Value>(&buffer[..size]) else {
+                continue;
+            };
+            if reply["fling"] == 1 && reply["code"] == code.as_str() {
+                if let Some(host_port) = reply["port"].as_u64().filter(|p| *p > 0 && *p <= 65535) {
+                    return Ok(Some(format!("ws://{}:{host_port}/pair", from.ip())));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 #[tauri::command]
@@ -1022,6 +1085,8 @@ fn main() {
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|port| *port > 0)
         .unwrap_or(8788);
+    // The demo partners and the automated tests stay on this PC.
+    let lan = !demo_peer && std::env::var("EDGEDROP_LAN").map_or(true, |value| value != "0");
     tauri::Builder::default()
         .setup(move |app| {
             let base = std::env::var_os("EDGEDROP_DATA_DIR").map(PathBuf::from);
@@ -1058,6 +1123,7 @@ fn main() {
                 notice_generation: AtomicU64::new(0),
                 demo_count: AtomicU64::new(0),
                 demo_port,
+                lan,
                 thumbs: Mutex::new(()),
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -1068,6 +1134,7 @@ fn main() {
                     "Fling"
                 })
                 .data_directory(directory.clone())
+                .additional_browser_args(BROWSER_ARGS)
                 .on_navigation(local_page)
                 .inner_size(940.0, 720.0)
                 .min_inner_size(780.0, 560.0)
@@ -1080,6 +1147,7 @@ fn main() {
                         "Fling right edge"
                     })
                     .data_directory(directory.clone())
+                    .additional_browser_args(BROWSER_ARGS)
                     .on_navigation(local_page)
                     .decorations(false)
                     .transparent(true)
@@ -1095,6 +1163,7 @@ fn main() {
             WebviewWindowBuilder::new(app, "notice", WebviewUrl::App("notice.html".into()))
                 .title("Fling incoming file")
                 .data_directory(directory)
+                .additional_browser_args(BROWSER_ARGS)
                 .on_navigation(local_page)
                 .decorations(false)
                 .transparent(true)
@@ -1107,7 +1176,7 @@ fn main() {
                 .inner_size(332.0, 136.0)
                 .build()?;
             if !demo_peer {
-                let _ = demo::start(demo_port);
+                let _ = demo::start(demo_port, lan);
             }
             monitor_edge(app.handle().clone());
             Ok(())
@@ -1150,7 +1219,8 @@ fn main() {
             library_thumbnail,
             library_read,
             library_open,
-            library_reveal
+            library_reveal,
+            lan_find
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Fling");

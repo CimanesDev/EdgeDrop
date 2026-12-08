@@ -79,6 +79,7 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       const child = spawn(exe, args, { env: { ...process.env,
         EDGEDROP_DATA_DIR: root,
         EDGEDROP_DEMO_PORT: String(demoPort),
+        EDGEDROP_LAN: '0',
         ...(process.env.EDGEDROP_TEST_QA ? { EDGEDROP_QA_SEND_FILE: sample, EDGEDROP_QA_SAVE_FOLDER: custom } : {}),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}`
       } });
@@ -103,7 +104,7 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       page.on('pageerror', (error) => console.error(error));
       page.on('console', (msg) => { if (msg.type() === 'error') console.log(msg.text()); });
       await page.locator('#name').fill(name);
-      await page.waitForFunction((port) => document.querySelector('#endpoint').value.includes(':' + port + '/'), demoPort);
+      await page.waitForFunction((port) => document.querySelector('#endpoint').dataset.port === String(port), demoPort);
       return { page, browser, pid: child.pid };
     }
     const mia = await launch('Mia');
@@ -244,7 +245,12 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       assert.deepEqual(await fs.readdir(savedFolder), ['class-project.png']);
     }
     if (process.env.EDGEDROP_CONNECTED_SCREENSHOT) {
-      await delay(1200);
+      await delay(5800);
       await noor.page.screenshot({ path: process.env.EDGEDROP_CONNECTED_SCREENSHOT });
+    }
+    if (process.env.EDGEDROP_LIBRARY_SCREENSHOT) {
+      await noor.page.locator('#tabLibrary').click();
+      await delay(900);
+      await noor.page.screenshot({ path: process.env.EDGEDROP_LIBRARY_SCREENSHOT });
     }
   });

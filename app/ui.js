@@ -1,5 +1,8 @@
 'use strict';
 let localEndpoint = 'ws://127.0.0.1:8788/pair';
+let demoPort = 8788;
+let addresses = [];
+let lan = false;
 const group = new Group(update);
 let scheduled = false;
 let previousEdge;
@@ -296,6 +299,10 @@ function render() {
   $('status').textContent = status;
   $('status').dataset.state = active.length ? 'ready' : state === 'idle' ? 'idle' : 'busy';
   $('sessionEmpty').hidden = state !== 'idle';
+  $('pairHint').textContent = state === 'connecting' && group.message ? group.message : 'Reaching the pairing service.';
+  const hosting = Boolean(group.code) && lan && addresses.length && group.ws?.url.startsWith('ws://127.0.0.1');
+  $('hostAddress').hidden = !hosting;
+  if (hosting) $('hostAddress').textContent = `If someone can’t find it, they can enter ${addresses.join(' or ')} under Connection settings.`;
   $('disconnect').hidden = !inRoom;
   const everyone = people();
   $('peopleCount').hidden = !inRoom;
@@ -357,7 +364,7 @@ function run(action) {
   Promise.resolve().then(action).catch((error) => notify(error.message));
 }
 
-function pair(kind) {
+async function pair(kind) {
   const name = $('name').value.trim();
   const code = $('code').value.replace(/\D/g, '');
   if (!name) { $('name').focus(); $('name').classList.add('shake'); return group.status('idle', 'Enter your name so your group knows who you are.'); }
@@ -367,9 +374,23 @@ function pair(kind) {
     return group.status('idle', 'Enter all 8 digits of the session code.');
   }
   myName = name;
-  localStorage.setItem('edgeDropEndpoint', $('endpoint').value.trim());
   localStorage.setItem('flingName', name);
-  group.connect($('endpoint').value.trim(), kind, name, code);
+  let typed = $('endpoint').value.trim();
+  if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(typed)) {
+    typed = `ws://${typed.includes(':') ? typed : `${typed}:${demoPort}`}/pair`;
+  }
+  localStorage.setItem('edgeDropEndpoint', typed);
+  if (typed) return group.connect(typed, kind, name, code);
+  // Automatic: host on this PC; joiners ask the local network who has this code.
+  if (kind === 'create') return group.connect(localEndpoint, kind, name, code);
+  group.status('connecting', 'Looking for that session on your network…');
+  let found = null;
+  try { found = await api.lanFind(code); } catch (error) { return group.status('idle', error.message); }
+  if (group.state !== 'connecting' || group.ws) return;
+  if (!found) {
+    return group.status('idle', 'Couldn’t find that session. Check you’re on the same Wi-Fi as the host, or type the host’s address under Connection settings.');
+  }
+  group.connect(found, kind, name, code);
 }
 
 function setMode(joining) {
@@ -477,9 +498,13 @@ api.onDecision(({ id, accept }) => run(async () => {
 api.onError((message) => notify(message));
 api.config().then((config) => {
   folder = config.folder;
+  demoPort = config.demoPort;
   localEndpoint = `ws://127.0.0.1:${config.demoPort}/pair`;
-  const savedEndpoint = localStorage.getItem('edgeDropEndpoint');
-  $('endpoint').value = !config.demo && savedEndpoint?.startsWith('wss://') ? savedEndpoint : localEndpoint;
+  addresses = config.addresses || [];
+  lan = Boolean(config.lan);
+  const savedEndpoint = localStorage.getItem('edgeDropEndpoint') || '';
+  $('endpoint').value = config.demo ? localEndpoint : /^wss:\/\//.test(savedEndpoint) ? savedEndpoint : '';
+  $('endpoint').dataset.port = String(config.demoPort);
   const savedName = localStorage.getItem('flingName');
   if (savedName && !$('name').value) $('name').value = savedName;
   if (config.demo) {

@@ -3,11 +3,12 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     io,
+    net::IpAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
-    net::{TcpListener, TcpStream},
+    net::{TcpListener, TcpStream, UdpSocket},
     sync::{mpsc, Semaphore},
 };
 use tokio_tungstenite::tungstenite::{
@@ -18,6 +19,7 @@ use tokio_tungstenite::tungstenite::{
 
 struct Client {
     send: mpsc::Sender<Value>,
+    ip: IpAddr,
     name: String,
     room: Option<uuid::Uuid>,
 }
@@ -31,6 +33,8 @@ struct Sessions {
     clients: HashMap<uuid::Uuid, Client>,
     codes: HashMap<String, uuid::Uuid>,
     rooms: HashMap<uuid::Uuid, Room>,
+    /// Pairing attempts per address in the current minute, so codes cannot be guessed.
+    attempts: HashMap<IpAddr, (Instant, u32)>,
 }
 
 impl Sessions {
@@ -96,6 +100,20 @@ impl Sessions {
                     self.send(
                         id,
                         json!({"kind":"error", "message":"End the current session first."}),
+                    );
+                    return;
+                }
+                let now = Instant::now();
+                self.attempts.retain(|_, (until, _)| *until > now);
+                let entry = self
+                    .attempts
+                    .entry(client.ip)
+                    .or_insert((now + Duration::from_secs(60), 0));
+                entry.1 += 1;
+                if entry.1 > 25 {
+                    self.send(
+                        id,
+                        json!({"kind":"error","message":"Too many pairing attempts. Try again in a minute."}),
                     );
                     return;
                 }
@@ -173,30 +191,62 @@ impl Sessions {
     }
 }
 
-pub fn start(port: u16) -> io::Result<()> {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
+/// The port a joining device asks on, over UDP broadcast, for a session code.
+pub fn discovery_port(port: u16) -> u16 {
+    port.wrapping_add(1)
+}
+
+/// Starts the pairing service. With `lan`, other devices on the network can reach it
+/// and find a session by its code; otherwise it serves only this PC (the demo and tests).
+pub fn start(port: u16, lan: bool) -> io::Result<()> {
+    let listener = std::net::TcpListener::bind((if lan { "0.0.0.0" } else { "127.0.0.1" }, port))?;
     listener.set_nonblocking(true)?;
+    let sessions = Arc::new(Mutex::new(Sessions::default()));
+    if lan {
+        if let Ok(socket) = std::net::UdpSocket::bind(("0.0.0.0", discovery_port(port))) {
+            let _ = socket.set_nonblocking(true);
+            let sessions = sessions.clone();
+            tauri::async_runtime::spawn(async move {
+                let Ok(socket) = UdpSocket::from_std(socket) else {
+                    return;
+                };
+                let mut buffer = [0u8; 256];
+                while let Ok((size, from)) = socket.recv_from(&mut buffer).await {
+                    let Ok(ask) = serde_json::from_slice::<Value>(&buffer[..size]) else {
+                        continue;
+                    };
+                    let known = ask["fling"] == 1
+                        && ask["code"]
+                            .as_str()
+                            .is_some_and(|code| sessions.lock().unwrap().codes.contains_key(code));
+                    if known {
+                        let reply = json!({"fling":1, "code":ask["code"], "port":port}).to_string();
+                        let _ = socket.send_to(reply.as_bytes(), from).await;
+                    }
+                }
+            });
+        }
+    }
     tauri::async_runtime::spawn(async move {
         let Ok(listener) = TcpListener::from_std(listener) else {
             return;
         };
-        let sessions = Arc::new(Mutex::new(Sessions::default()));
         let limit = Arc::new(Semaphore::new(16));
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok((stream, address)) = listener.accept().await {
             let Ok(slot) = limit.clone().try_acquire_owned() else {
                 continue;
             };
             let sessions = sessions.clone();
             tokio::spawn(async move {
                 let _slot = slot;
-                serve(stream, sessions).await;
+                serve(stream, address.ip(), sessions).await;
             });
         }
     });
     Ok(())
 }
 
-async fn serve(stream: TcpStream, sessions: Arc<Mutex<Sessions>>) {
+async fn serve(stream: TcpStream, ip: IpAddr, sessions: Arc<Mutex<Sessions>>) {
     let config = WebSocketConfig::default()
         .max_message_size(Some(32 * 1024))
         .max_frame_size(Some(32 * 1024))
@@ -205,7 +255,15 @@ async fn serve(stream: TcpStream, sessions: Arc<Mutex<Sessions>>) {
     let handshake = tokio_tungstenite::accept_hdr_async_with_config(
         stream,
         |req: &Request, res: Response| {
-            if req.uri().path() == "/pair" {
+            // Only Fling itself may connect, not web pages open on another device.
+            let origin = req.headers().get("origin").and_then(|value| value.to_str().ok());
+            let allowed = origin.is_none_or(|origin| {
+                matches!(
+                    origin,
+                    "null" | "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+                )
+            });
+            if req.uri().path() == "/pair" && allowed {
                 Ok(res)
             } else {
                 let mut error = ErrorResponse::new(None);
@@ -223,6 +281,7 @@ async fn serve(stream: TcpStream, sessions: Arc<Mutex<Sessions>>) {
     sessions.lock().unwrap().clients.insert(
         id,
         Client {
+            ip,
             name: String::new(),
             room: None,
             send,
