@@ -31,7 +31,8 @@ function notify(message) {
 }
 
 const labels = { offered: 'Waiting for approval', preparing: 'Preparing', sending: 'Sending',
-  receiving: 'Receiving', verifying: 'Verifying' };
+  waiting: 'Queued', receiving: 'Receiving', verifying: 'Verifying' };
+let dismissedLink = 0;
 
 function options(control, entries, active) {
   const fingerprint = JSON.stringify(entries);
@@ -47,7 +48,7 @@ function percent(record) {
 }
 
 function outgoing(link, quiet) {
-  const record = link?.tx;
+  const record = link?.txs.values().next().value || null;
   const done = !record && !quiet && group.lastSent && Date.now() - group.lastSent.at < 120_000 ? group.lastSent : null;
   const shown = record || done;
   $('outgoingCard').hidden = !shown;
@@ -68,16 +69,23 @@ function outgoing(link, quiet) {
   $('txProgress').value = percent(record);
   $('txPercent').textContent = `${percent(record)}%`;
   $('cancelTx').hidden = !record || record.phase === 'verifying';
+  $('cancelTx').dataset.id = record?.id || '';
 }
 
-function incoming(link) {
-  const record = link?.rx;
+function incoming(offer) {
+  const link = offer?.link;
+  const records = offer?.records || [];
+  const record = records[0] || null;
   const offered = record?.phase === 'offered';
+  const many = records.length > 1;
+  const total = records.reduce((sum, item) => sum + item.size, 0);
   $('incomingCard').hidden = !record;
   $('rxText').textContent = record ? `${record.name} · From ${link.name}` : 'Offers from your group appear here.';
-  $('rxFilename').textContent = record?.name || '';
-  $('rxFilename').title = record?.name || '';
-  $('rxSender').textContent = record ? `From ${link.name} · ${readableSize(record.size)}` : '';
+  const title = many ? `${records.length} files` : record?.name || '';
+  $('rxFilename').textContent = title;
+  $('rxFilename').title = many ? records.map((item) => item.name).join('\n') : title;
+  $('rxSender').textContent = record ? `From ${link.name} · ${readableSize(total)}${many
+    ? ` · ${records.slice(0, 3).map((item) => item.name).join(', ')}${records.length > 3 ? '…' : ''}` : ''}` : '';
   showThumbnail($('rxImage'), $('rxType'), record);
   $('rxPhase').textContent = record ? (offered ? 'Wants to send you' : labels[record.phase]) : '';
   $('rxPhase').dataset.tone = offered ? 'wait' : 'live';
@@ -85,9 +93,11 @@ function incoming(link) {
   $('rxProgress').value = percent(record);
   $('rxPercent').textContent = `${percent(record)}%`;
   $('accept').hidden = !offered;
-  $('accept').disabled = Boolean(group.receiving);
+  $('accept').textContent = many ? 'Accept all' : 'Accept';
+  $('accept').dataset.id = record?.id || '';
   $('cancelRx').hidden = !record || record.phase === 'verifying';
-  $('cancelRx').textContent = offered ? 'Decline' : 'Cancel';
+  $('cancelRx').textContent = offered ? (many ? 'Decline all' : 'Decline') : 'Cancel';
+  $('cancelRx').dataset.id = record?.id || '';
   $('incomingCard').classList.toggle('has-offer', offered);
 }
 
@@ -95,7 +105,8 @@ const STATE_TEXT = { ready: 'Ready', verify: 'Checking the code', connecting: 'C
 const ICONS = {
   send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5"/></svg>',
   left: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>',
-  right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>'
+  right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>',
+  link: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/></svg>'
 };
 
 // Where each groupmate sits, remembered by name so a group keeps its layout between sessions.
@@ -145,12 +156,19 @@ function personCard(link, side) {
   actions.className = 'person-actions';
   if (link.state === 'ready') {
     const send = document.createElement('button');
-    send.className = 'secondary person-send';
-    send.textContent = 'Send file…';
-    send.setAttribute('aria-label', `Choose a file to send to ${link.name}`);
-    send.disabled = Boolean(group.sending) || loading;
+    send.className = 'icon-btn person-send';
+    send.innerHTML = ICONS.send;
+    send.title = 'Send files';
+    send.setAttribute('aria-label', `Choose files to send to ${link.name}`);
+    send.disabled = loading;
     send.onclick = () => chooseFor(link.id);
-    actions.append(send);
+    const share = document.createElement('button');
+    share.className = 'icon-btn person-link';
+    share.innerHTML = ICONS.link;
+    share.title = 'Send a link';
+    share.setAttribute('aria-label', `Send a link to ${link.name}`);
+    share.onclick = () => askLink(link);
+    actions.append(send, share);
   }
   const other = side === 'left' ? 'right' : 'left';
   const move = document.createElement('button');
@@ -169,7 +187,7 @@ function renderDesk() {
   for (const side of ['left', 'right']) {
     const box = $(side === 'left' ? 'peopleLeft' : 'peopleRight');
     const key = JSON.stringify([sides[side].map((link) => [link.id, link.name, link.state, Boolean(link.confirmed)]),
-      Boolean(group.sending), loading]);
+      loading]);
     if (box.dataset.key === key) continue;
     box.dataset.key = key;
     box.replaceChildren(...sides[side].map((link) => personCard(link, side)));
@@ -239,10 +257,86 @@ function renderInvite() {
   digits($('bigDigits'), code);
 }
 
+/** Every transfer in flight, when more than the cards above can show. */
+function renderTransfers() {
+  const list = group.transfers.filter((item) => item.record.phase !== 'offered');
+  const box = $('transferList');
+  box.hidden = list.length < 2;
+  if (box.hidden) { box.replaceChildren(); return; }
+  const rows = list.map(({ link, record, direction }) => {
+    const row = document.createElement('li');
+    row.className = 'transfer-row';
+    row.dataset.direction = direction;
+    const mark = document.createElement('span');
+    mark.className = 'file-mark sm';
+    paintMark(mark, record.name);
+    const text = document.createElement('div');
+    text.className = 'transfer-text';
+    const name = document.createElement('strong');
+    name.textContent = record.name;
+    name.title = record.name;
+    const meta = document.createElement('span');
+    meta.textContent = `${direction === 'out' ? `To ${link.name}` : `From ${link.name}`} · ${labels[record.phase] || ''}`;
+    text.append(name, meta);
+    const bar = document.createElement('progress');
+    bar.max = 100;
+    bar.value = percent(record);
+    bar.setAttribute('aria-label', `${record.name} progress`);
+    const stop = document.createElement('button');
+    stop.className = 'icon-btn transfer-cancel';
+    stop.setAttribute('aria-label', `Cancel ${record.name}`);
+    stop.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>';
+    stop.hidden = record.phase === 'verifying';
+    stop.onclick = () => direction === 'out' ? link.cancelTx(record.id) : link.cancelRx(record.id);
+    row.append(mark, text, bar, stop);
+    return row;
+  });
+  box.replaceChildren(...rows);
+}
+
+function renderLink() {
+  const item = group.lastLink;
+  const show = item && item.at !== dismissedLink && Date.now() - item.at < 10 * 60_000;
+  $('linkCard').hidden = !show;
+  if (!show) return;
+  $('linkTitle').textContent = item.title || item.url;
+  $('linkTitle').title = item.title || item.url;
+  $('linkUrl').textContent = item.url;
+  $('linkFrom').textContent = `from ${item.from}`;
+}
+
+function askLink(link) {
+  run(async () => {
+    let guess = '';
+    try { guess = (await navigator.clipboard.readText()).trim(); } catch {}
+    $('linkDialogTitle').textContent = `Send a link to ${link.name}`;
+    $('linkInput').value = /^https?:\/\/\S+$/i.test(guess) && guess.length <= 4096 ? guess : '';
+    $('linkDialog').dataset.recipient = link.id;
+    $('linkDialog').returnValue = '';
+    $('linkDialog').showModal();
+    $('linkInput').select();
+  });
+}
+$('linkDialog').onclose = () => {
+  if ($('linkDialog').returnValue !== 'send') return;
+  const url = $('linkInput').value.trim();
+  if (!/^https?:\/\/[^\s]{3,}$/i.test(url) || url.length > 4096) return notify('Enter a web address that starts with https://');
+  run(() => group.offer({ recipient: $('linkDialog').dataset.recipient, files: [], link: { url, title: '' } }));
+};
+
+let undoTimer;
+function showUndo(message, undo) {
+  $('undoText').textContent = message;
+  $('undoToast').hidden = false;
+  $('undoButton').onclick = () => { undo(); $('undoToast').hidden = true; };
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $('undoToast').hidden = true; }, 8000);
+}
+
 function renderSaved() {
   const saved = group.saved;
   const key = saved ? `${saved.name}|${saved.at}` : '';
-  $('savedCard').hidden = !saved || dismissedSaved === key || Boolean(group.incoming?.rx) || Boolean(group.sending);
+  $('savedCard').hidden = !saved || dismissedSaved === key || Boolean(group.incoming) || Boolean(group.sending);
   if (!saved || key === savedKey) return;
   savedKey = key;
   $('savedName').textContent = saved.name;
@@ -321,27 +415,40 @@ function render() {
   if (!queued.length && hadOffers) void api.dismissNotice().catch(() => {});
   hadOffers = queued.length > 0;
   $('queuedCount').textContent = queued.length > 1 ? `· ${queued.length} waiting` : '';
-  $('incomingOffer').hidden = $('offerLabel').hidden = queued.length < 2 || Boolean(group.receiving);
-  options($('incomingOffer'), queued.map((link) => [link.id, `${link.name} · ${link.rx.name}`]), group.incoming?.id);
-  const sending = group.sending;
-  if (sending?.tx && sending.tx.id !== lastFlight) {
-    lastFlight = sending.tx.id;
-    document.dispatchEvent(new CustomEvent('fling:send', { detail: { to: sending.id, file: sending.tx } }));
-  }
+  $('incomingOffer').hidden = $('offerLabel').hidden = queued.length < 2;
   const offer = group.incoming;
-  if (offer?.rx && offer.rx.id !== lastOffer) {
-    lastOffer = offer.rx.id;
-    document.dispatchEvent(new CustomEvent('fling:offer', { detail: { from: offer.id, file: offer.rx } }));
+  options($('incomingOffer'), queued.map((item) => [`${item.link.id}|${item.batch}`,
+    `${item.link.name} · ${item.records.length > 1 ? `${item.records.length} files` : item.records[0].name}`]),
+  offer ? `${offer.link.id}|${offer.batch}` : '');
+  const sending = group.sending;
+  const flight = sending?.tx;
+  if (flight && flight.id !== lastFlight) {
+    lastFlight = flight.id;
+    document.dispatchEvent(new CustomEvent('fling:send', { detail: { to: sending.id, file: flight } }));
+  }
+  const first = offer?.records[0];
+  if (first && first.id !== lastOffer) {
+    lastOffer = first.id;
+    document.dispatchEvent(new CustomEvent('fling:offer', { detail: { from: offer.link.id, file: first } }));
   }
   incoming(offer);
   renderSaved();
-  outgoing(sending, !$('savedCard').hidden || Boolean(offer?.rx));
+  outgoing(sending, !$('savedCard').hidden || Boolean(offer));
+  renderTransfers();
+  // With several transfers running, the list shows them all; keep only offers as big cards.
+  if (!$('transferList').hidden) {
+    if (offer?.records[0]?.phase !== 'offered') $('incomingCard').hidden = true;
+    if (sending?.tx?.phase !== 'offered') $('outgoingCard').hidden = true;
+  }
+  renderLink();
+  $('sessionTitle').hidden = !inRoom || !group.session;
+  $('sessionTitle').textContent = group.session?.name || '';
   $('tabShare').classList.toggle('attention', view !== 'share' && (queued.length > 0 || checking));
   document.title = queued.length ? `(${queued.length}) Fling` : 'Fling';
   $('folderPath').textContent = folder || 'Loading folder…';
   $('folderPath').title = folder;
   const seated = (list) => list.filter((link) => link.state === 'ready').map((link) => ({ id: link.id, name: link.name }));
-  const edge = active.length ? { left: seated(sides.left), right: seated(sides.right), busy: Boolean(sending) } : null;
+  const edge = active.length ? { left: seated(sides.left), right: seated(sides.right), busy: false } : null;
   const key = JSON.stringify(edge);
   if (key !== previousEdge) {
     previousEdge = key;
@@ -380,9 +487,10 @@ async function pair(kind) {
     typed = `ws://${typed.includes(':') ? typed : `${typed}:${demoPort}`}/pair`;
   }
   localStorage.setItem('edgeDropEndpoint', typed);
-  if (typed) return group.connect(typed, kind, name, code);
+  const sessionName = $('sessionName').value.trim();
+  if (typed) return group.connect(typed, kind, name, code, sessionName);
   // Automatic: host on this PC; joiners ask the local network who has this code.
-  if (kind === 'create') return group.connect(localEndpoint, kind, name, code);
+  if (kind === 'create') return group.connect(localEndpoint, kind, name, code, sessionName);
   group.status('connecting', 'Looking for that session on your network…');
   let found = null;
   try { found = await api.lanFind(code); } catch (error) { return group.status('idle', error.message); }
@@ -414,9 +522,32 @@ $('rejectCode').onclick = () => run(() => {
 });
 $('quit').onclick = () => run(() => api.quit());
 $('stopPairing').onclick = $('disconnect').onclick = () => group.end();
-$('accept').onclick = () => run(() => group.incoming?.accept());
-$('cancelTx').onclick = () => run(() => group.sending?.cancelTx());
-$('cancelRx').onclick = () => run(() => group.incoming?.cancelRx());
+$('accept').onclick = () => run(() => { const error = group.decide($('accept').dataset.id, true); if (error) notify(error); });
+$('cancelTx').onclick = () => run(() => group.sending?.cancelTx($('cancelTx').dataset.id));
+$('cancelRx').onclick = () => run(() => {
+  const offer = group.incoming;
+  const record = offer?.records[0];
+  if (!record) return;
+  if (record.phase === 'offered') group.decide(record.id, false);
+  else offer.link.cancelRx(record.id);
+});
+$('linkOpen').onclick = () => run(() => group.lastLink && api.openLink(group.lastLink.url));
+$('linkCopy').onclick = () => run(async () => {
+  await navigator.clipboard.writeText(group.lastLink?.url || '');
+  notify('Link copied.');
+});
+$('linkDismiss').onclick = () => { dismissedLink = group.lastLink?.at || 0; update(); };
+$('openSettings').onclick = () => {
+  $('appMenu').open = false;
+  $('settingEdgePreview').checked = Settings.get('edgePreview');
+  $('settingAutoAccept').checked = Settings.get('autoAccept');
+  $('settingTray').checked = Settings.get('tray');
+  $('settingsDialog').showModal();
+};
+$('settingEdgePreview').onchange = (event) => Settings.set('edgePreview', event.target.checked);
+$('settingAutoAccept').onchange = (event) => Settings.set('autoAccept', event.target.checked);
+$('settingTray').onchange = (event) => Settings.set('tray', event.target.checked);
+$('previewEdges').onclick = () => { $('appMenu').open = false; run(() => api.previewEdges()); };
 $('downloads').onclick = () => run(() => api.reveal());
 $('showSaved').onclick = () => run(() => api.reveal(true));
 $('savedPreview').onclick = $('savedOpen').onclick = () => run(() => group.saved && Library.openByName(group.saved.name));
@@ -426,6 +557,8 @@ $('changeFolder').onclick = () => run(async () => {
   if (selection) { folder = selection; notify('Save folder updated.'); void Library.refresh(); }
 });
 $('incomingOffer').onchange = (event) => { group.offerId = event.target.value; update(); };
+$('sessionName').value = localStorage.getItem('flingSessionName') || '';
+$('sessionName').oninput = () => localStorage.setItem('flingSessionName', $('sessionName').value);
 $('copyCode').onclick = () => run(async () => {
   await navigator.clipboard.writeText(group.code);
   $('copyLabel').textContent = 'Copied';
@@ -450,7 +583,7 @@ $('demo').onclick = () => {
 $('endpoint').oninput = update;
 function chooseFor(recipient) {
   run(async () => {
-    if (loading || group.sending) return;
+    if (loading) return;
     loading = true;
     update();
     try {
@@ -487,7 +620,7 @@ api.onMainDrop?.(({ x, y }) => run(async () => {
   const recipient = card?.dataset.person || (ready.length === 1 ? ready[0].id : null);
   const file = await api.dropTo(recipient);
   if (file) await group.offer(file);
-  else if (!recipient) notify('Drop the file on the person you want to send it to.');
+  else if (!recipient) notify('Drop it on the person you want to send it to.');
 }));
 api.onOffer((file) => run(() => group.offer(file)));
 api.onDecision(({ id, accept }) => run(async () => {
@@ -514,5 +647,6 @@ api.config().then((config) => {
   }
   update();
   void Library.refresh();
+  Settings.sync();
 }).catch(() => {});
 update();

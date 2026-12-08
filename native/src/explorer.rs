@@ -92,3 +92,17 @@ pub fn show(folder: &Path, file: Option<&Path>) -> io::Result<()> {
         )))
     }
 }
+
+/// Open a web address in the default browser. Callers must pass only http or https addresses.
+pub fn open_url(url: &str) -> io::Result<()> {
+    let verb: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+    let target: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
+    let handle = unsafe {
+        ShellExecuteW(ptr::null_mut(), verb.as_ptr(), target.as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL)
+    };
+    if handle as isize > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::other("Windows could not open this link."))
+    }
+}

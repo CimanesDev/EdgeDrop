@@ -11,15 +11,27 @@ function sending(busy) {
 api.onNotice((offer) => {
   current = offer;
   sending(false);
-  el('noticeTitle').textContent = `File from ${offer.sender}`;
+  const link = Boolean(offer.link);
+  const many = offer.count > 1;
+  el('noticeTitle').textContent = link ? `Link from ${offer.sender}` : many ? `${offer.count} files from ${offer.sender}` : `File from ${offer.sender}`;
   el('noticeName').textContent = offer.name;
-  el('noticeMeta').textContent = `${readableSize(offer.size)} · wants to send you this`;
+  el('noticeMeta').textContent = link ? (offer.url || '') : `${readableSize(offer.size)} · wants to send you ${many ? 'these' : 'this'}`;
+  el('acceptNotice').textContent = link ? 'Open link' : many ? 'Accept all' : 'Accept & save';
+  el('declineNotice').textContent = link ? 'Dismiss' : 'Decline';
+  document.body.dataset.kind = link ? 'link' : 'file';
   el('noticeStatus').textContent = '';
-  showThumbnail(el('noticeImage'), el('noticeType'), offer);
+  showThumbnail(el('noticeImage'), el('noticeType'), link ? { ...offer, name: 'link.url' } : offer);
 });
 
 function respond(accept) {
   if (!current) return;
+  if (current.link) {
+    const url = current.url;
+    current = null;
+    if (accept && url) void api.openLink(url).catch(console.error);
+    void api.dismissNotice().catch(console.error);
+    return;
+  }
   const id = current.id;
   sending(true);
   void api.decide(id, accept).catch((error) => {

@@ -52,10 +52,40 @@ const Library = {
 
   key(file) { return `${file.name}|${file.modified}|${file.size}`; },
 
+  from: '',
+  session: '',
+
+  /** Files and links still shown in the app (Clear hides them here; files stay on disk). */
+  items() {
+    const cleared = History.clearedAt;
+    const files = this.files.filter((file) => file.modified > cleared).map((file) => {
+      const entry = History.forFile(file.name);
+      return { ...file, from: entry?.from || '', session: entry?.session || '' };
+    });
+    const links = History.links().map((entry) => ({ link: true, name: entry.title || entry.url, url: entry.url,
+      title: entry.title, from: entry.from, session: entry.session, modified: entry.at, size: 0 }));
+    return [...files, ...links].sort((a, b) => b.modified - a.modified);
+  },
+
   visible() {
     const query = this.query.trim().toLowerCase();
-    return this.files.filter((file) => (this.filter === 'all' || bucketOf(file.name) === this.filter) &&
-      (!query || file.name.toLowerCase().includes(query)));
+    return this.items().filter((item) =>
+      (this.filter === 'all' || (item.link ? this.filter === 'link' : bucketOf(item.name) === this.filter)) &&
+      (!this.from || item.from === this.from) && (!this.session || item.session === this.session) &&
+      (!query || item.name.toLowerCase().includes(query) || (item.url || '').toLowerCase().includes(query)));
+  },
+
+  /** Fill the From and Session dropdowns from what is on show. */
+  renderFilters(items) {
+    const fill = (control, key, label) => {
+      const values = [...new Set(items.map((item) => item[key]).filter(Boolean))].sort();
+      if (this[key] && !values.includes(this[key])) values.unshift(this[key]);
+      options(control, [['', label], ...values.map((value) => [value, value])], this[key]);
+      control.value = this[key];
+      control.hidden = values.length < 2 && !this[key];
+    };
+    fill($('filterFrom'), 'from', 'Anyone');
+    fill($('filterSession'), 'session', 'Any session');
   },
 
   /** Fit whole cards into the visible area so the library never scrolls. */
@@ -91,12 +121,18 @@ const Library = {
     $('pagerText').textContent = `${start + 1}–${start + list.length} of ${all.length}`;
     $('pagePrev').disabled = this.page === 0;
     $('pageNext').disabled = this.page >= pages - 1;
-    const total = this.files.length;
+    const items = this.items();
+    const total = items.length;
+    const fileCount = items.filter((item) => !item.link).length;
+    const linkCount = total - fileCount;
+    this.renderFilters(items);
+    $('libraryClear').disabled = !total;
     $('libraryCount').hidden = !total;
     $('libraryCount').textContent = total > 99 ? '99+' : String(total);
     $('librarySummary').textContent = total
-      ? `${total} file${total === 1 ? '' : 's'} · ${readableSize(this.files.reduce((sum, file) => sum + file.size, 0))}`
-      : 'Files your group sends you.';
+      ? [fileCount ? `${fileCount} file${fileCount === 1 ? '' : 's'} · ${readableSize(items.reduce((sum, item) => sum + item.size, 0))}` : '',
+        linkCount ? `${linkCount} link${linkCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+      : 'Files and links your group sends you.';
     for (const button of $('libraryFilters').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.kind === this.filter));
     }
@@ -104,7 +140,8 @@ const Library = {
     grid.hidden = all.length === 0;
     $('libraryEmptyTitle').textContent = total ? 'No matches' : 'Nothing here yet';
     $('libraryEmptyHint').textContent = total ? 'Try another search or filter.'
-      : 'Files you accept land here. Open them right inside Fling.';
+      : History.clearedAt ? 'Cleared. Your files are still in your save folder.'
+        : 'Files you accept land here. Open them right inside Fling.';
     this.observer ||= new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
@@ -114,12 +151,13 @@ const Library = {
     }, { root: null, rootMargin: '200px' });
     const existing = new Map([...grid.children].map((card) => [card.dataset.key, card]));
     const cards = list.map((file, index) => {
-      const key = this.key(file);
+      const key = file.link ? `link|${file.modified}` : this.key(file);
       let card = existing.get(key);
       if (!card) {
-        card = this.card(file);
-        this.observer.observe(card);
+        card = file.link ? this.linkCard(file) : this.card(file);
+        if (!file.link) this.observer.observe(card);
       }
+      card.querySelector('.card-from').textContent = file.from ? `From ${file.from}` : '';
       card.dataset.index = String(start + index);
       card.querySelector('.card-time').textContent = relativeTime(file.modified);
       card.classList.toggle('is-new', this.fresh.has(file.name));
@@ -136,15 +174,40 @@ const Library = {
     card.title = file.name;
     card.innerHTML = '<span class="card-media"><span class="file-mark xl"></span><img alt="" hidden><pre class="card-snippet" hidden></pre></span>' +
       '<span class="card-badge">New</span><span class="card-body"><strong class="card-name"></strong>' +
-      '<span class="card-meta"><span class="card-size"></span><span class="card-time"></span></span></span>';
+      '<span class="card-meta"><span class="card-size"></span><span class="card-time"></span></span><span class="card-from"></span></span>';
     paintMark(card.querySelector('.file-mark'), file.name);
     card.querySelector('.card-media').dataset.kind = kindOf(file.name);
     card.querySelector('.card-name').textContent = file.name;
     card.querySelector('.card-size').textContent = readableSize(file.size);
     card.setAttribute('aria-label', `${file.name}, ${readableSize(file.size)}`);
-    card.onclick = () => Viewer.open(this.visible(), Number(card.dataset.index));
+    card.onclick = () => {
+      const files = this.visible().filter((item) => !item.link);
+      Viewer.open(files, Math.max(0, files.findIndex((item) => item.name === file.name)));
+    };
     const cached = this.thumbs.get(card.dataset.key);
     if (cached) this.applyThumb(card, cached);
+    return card;
+  },
+
+  linkCard(item) {
+    const card = document.createElement('button');
+    card.className = 'file-card link-card';
+    card.dataset.key = `link|${item.modified}`;
+    card.title = item.url;
+    let host = item.url;
+    try { host = new URL(item.url).hostname.replace(/^www\./, ''); } catch {}
+    card.innerHTML = '<span class="card-media" data-kind="link"><span class="link-host"></span><span class="link-url"></span></span>' +
+      '<span class="card-body"><strong class="card-name"></strong>' +
+      '<span class="card-meta"><span class="card-size">Link</span><span class="card-time"></span></span><span class="card-from"></span></span>';
+    card.querySelector('.link-host').textContent = host;
+    card.querySelector('.link-url').textContent = item.url;
+    card.querySelector('.card-name').textContent = item.title || host;
+    card.setAttribute('aria-label', `Open link ${item.title || item.url}`);
+    card.onclick = () => api.openLink(item.url).catch((error) => say(error.message));
+    card.oncontextmenu = (event) => {
+      event.preventDefault();
+      void navigator.clipboard.writeText(item.url).then(() => say('Link copied.'));
+    };
     return card;
   },
 
@@ -458,6 +521,15 @@ $('gridWrap').addEventListener('wheel', (event) => {
 }, { passive: true });
 new ResizeObserver(() => { if (!$('viewLibrary').hidden && Library.layout()) Library.render(); }).observe($('gridWrap'));
 $('libraryRefresh').onclick = () => void Library.refresh();
+$('filterFrom').onchange = (event) => { Library.from = event.target.value; Library.page = 0; Library.render(); };
+$('filterSession').onchange = (event) => { Library.session = event.target.value; Library.page = 0; Library.render(); };
+$('libraryClear').onclick = () => {
+  const undo = History.clear();
+  Library.from = Library.session = '';
+  Library.page = 0;
+  Library.render();
+  showUndo('Received list cleared. Files are still in your save folder.', () => { undo(); Library.render(); });
+};
 $('libraryFilters').onclick = (event) => {
   const button = event.target.closest('button[data-kind]');
   if (!button) return;

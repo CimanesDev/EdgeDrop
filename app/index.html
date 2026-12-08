@@ -11,6 +11,7 @@
   <script defer src="vendor/MotionPathPlugin.min.js"></script>
   <script defer src="bridge.js"></script>
   <script defer src="peer.js"></script>
+  <script defer src="history.js"></script>
   <script defer src="group.js"></script>
   <script defer src="file-view.js"></script>
   <script defer src="library.js"></script>
@@ -48,6 +49,7 @@
         <p class="side-note" id="hostAddress" hidden></p>
         <button id="copyCode" class="secondary sm" aria-label="Copy invitation code"><span id="copyLabel">Copy code</span></button>
       </div>
+      <p class="side-session" id="sessionTitle" hidden></p>
       <p class="side-count" id="peopleCount" hidden></p>
       <button id="disconnect" class="text-btn danger end-btn" hidden>End session</button>
     </section>
@@ -63,7 +65,11 @@
 
     <details class="app-menu" id="appMenu">
       <summary aria-label="App menu"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/></svg></summary>
-      <div class="menu-pop"><button id="quit">Quit Fling</button></div>
+      <div class="menu-pop">
+        <button id="openSettings">Settings…</button>
+        <button id="previewEdges">Preview screen edges</button>
+        <button id="quit">Quit Fling</button>
+      </div>
     </details>
   </aside>
 
@@ -119,6 +125,10 @@
           <input id="name" name="displayName" maxlength="32" placeholder="e.g. Mia…" autocomplete="off" spellcheck="false">
         </div>
         <div id="hostFields" class="form-end">
+          <div class="field">
+            <label for="sessionName">Session name <span class="optional">optional</span></label>
+            <input id="sessionName" name="sessionName" maxlength="60" placeholder="e.g. Physics lab…" autocomplete="off" spellcheck="false">
+          </div>
           <p class="hint">You’ll get an 8-digit code for your group. People can join with it until you end the session.</p>
           <button id="host" class="primary block">Create code</button>
         </div>
@@ -234,6 +244,22 @@
             <div class="slot-actions"><button id="cancelTx" class="secondary" hidden>Cancel</button></div>
           </article>
 
+          <ul class="transfer-list" id="transferList" aria-label="Transfers in progress" hidden></ul>
+
+          <article class="slot link-slot" id="linkCard" hidden>
+            <div class="thumb"><span class="file-mark" data-kind="link"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/></svg></span></div>
+            <div class="slot-main">
+              <p class="slot-kicker"><span class="tag" data-tone="ok">Link</span><span id="linkFrom"></span></p>
+              <strong id="linkTitle" class="slot-name"></strong>
+              <p id="linkUrl" class="slot-meta" translate="no"></p>
+            </div>
+            <div class="slot-actions">
+              <button id="linkOpen" class="primary">Open</button>
+              <button id="linkCopy" class="secondary">Copy</button>
+              <button id="linkDismiss" class="icon-btn" aria-label="Hide link"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button>
+            </div>
+          </article>
+
           <article class="slot saved" id="savedCard" hidden>
             <button class="thumb wide saved-thumb" id="savedOpen" aria-label="Preview the received file">
               <img id="savedImage" alt="" width="480" height="360" hidden><span id="savedType" class="file-mark"></span>
@@ -276,7 +302,13 @@
         <button data-kind="audio" aria-pressed="false">Audio</button>
         <button data-kind="doc" aria-pressed="false">Documents</button>
         <button data-kind="other" aria-pressed="false">Other</button>
+        <button data-kind="link" aria-pressed="false">Links</button>
       </div>
+      <label class="sr-only" for="filterFrom">Filter by sender</label>
+      <select id="filterFrom" class="filter-select" hidden></select>
+      <label class="sr-only" for="filterSession">Filter by session</label>
+      <select id="filterSession" class="filter-select" hidden></select>
+      <button id="libraryClear" class="secondary small" title="Hide everything here. Files stay in your save folder.">Clear</button>
       <div class="pager" id="libraryPager" hidden>
         <span id="pagerText"></span>
         <button id="pagePrev" class="icon-btn bordered" aria-label="Previous page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>
@@ -295,7 +327,27 @@
   </main>
 </div>
 
-<div class="toast-zone"><p id="feedback" class="toast" role="status" aria-live="polite"></p></div>
+<dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+  <form method="dialog">
+    <header><h2 id="settingsTitle">Settings</h2><button class="icon-btn" value="close" aria-label="Close settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
+    <label class="toggle"><span><b>Edge preview while dragging</b><small>Cards peek out as you drag toward an edge. When off, the edge appears only when you reach it.</small></span><input type="checkbox" id="settingEdgePreview" role="switch"></label>
+    <label class="toggle"><span><b>Accept files automatically</b><small>Files from people in your session save without asking. Links always just appear.</small></span><input type="checkbox" id="settingAutoAccept" role="switch"></label>
+    <label class="toggle"><span><b>Keep Fling in the system tray</b><small>Minimizing or closing hides Fling next to the clock instead of the taskbar. Click the tray icon to bring it back.</small></span><input type="checkbox" id="settingTray" role="switch"></label>
+  </form>
+</dialog>
+
+<dialog id="linkDialog" class="settings-dialog" aria-labelledby="linkDialogTitle">
+  <form method="dialog" id="linkForm">
+    <header><h2 id="linkDialogTitle">Send a link</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
+    <div class="field"><label for="linkInput">Web address</label>
+      <input id="linkInput" type="url" name="url" placeholder="https://…" autocomplete="off" spellcheck="false" required></div>
+    <p class="hint">Tip: you can also drag a link, or the icon beside a browser’s address bar, onto someone or off the screen edge.</p>
+    <div class="dialog-actions"><button class="secondary" value="cancel" formnovalidate>Cancel</button><button class="primary" value="send" id="linkSend">Send link</button></div>
+  </form>
+</dialog>
+
+<div class="toast-zone"><p id="feedback" class="toast" role="status" aria-live="polite"></p>
+  <p id="undoToast" class="toast undo" role="status" hidden><span id="undoText"></span><button id="undoButton">Undo</button></p></div>
 
 <!-- ================= VIEWER ================= -->
 <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerName" hidden>

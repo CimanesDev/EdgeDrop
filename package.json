@@ -1,6 +1,6 @@
 {
   "name": "edgedrop",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Direct file handoff between nearby laptops",
   "main": "server.js",
   "directories": {

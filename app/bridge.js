@@ -5,7 +5,7 @@ if (window.__TAURI__) {
   const on = (event) => (callback) => {
     void listen(event, ({ payload }) => callback(payload)).catch(console.error);
   };
-  const call = (command, payload) => invoke(command, payload).catch((error) => {
+  const call = (command, payload, options) => invoke(command, payload, options).catch((error) => {
     throw new Error(typeof error === 'string' ? error : error.message);
   });
   window.edgeDrop = {
@@ -15,17 +15,20 @@ if (window.__TAURI__) {
     dropTo: (recipient) => call('drop_to', { recipient }),
     lanFind: (code) => call('lan_find', { code }),
     edge: (value) => call('set_edge', { value }),
-    async read() {
-      const payload = new Uint8Array(await call('read_file'));
+    async read(id) {
+      const payload = new Uint8Array(await call('read_file', { id }));
       return payload[0] === 0 ? { digest: new TextDecoder().decode(payload.subarray(1)) } :
         { chunk: payload.subarray(1) };
     },
-    write: (data) => call('write_file', data),
-    receive: (name, size) => call('receive_file', { name, size }),
-    finish: (digest) => call('finish_file', { digest }),
-    thumbnail: () => call('source_thumbnail'),
-    releaseSource: () => call('release_source'),
-    releaseIncoming: () => call('release_incoming'),
+    write: (id, data) => call('write_file', data, { headers: { 'x-transfer': id } }),
+    receive: (id, name, size) => call('receive_file', { id, name, size }),
+    finish: (id, digest) => call('finish_file', { id, digest }),
+    thumbnail: (id) => call('source_thumbnail', { id }),
+    releaseSource: (id) => call('release_source', { id }),
+    releaseIncoming: (id) => call('release_incoming', { id }),
+    openLink: (url) => call('open_link', { url }),
+    previewEdges: () => call('preview_edges'),
+    settings: (value) => call('set_settings', { value }),
     reveal: (latest = false) => call('reveal', { latest }),
     chooseFolder: () => call('choose_folder'),
     notify: (notice) => call('notify_offer', { notice }),
@@ -48,6 +51,7 @@ if (window.__TAURI__) {
     onDrag: on('native-drag'),
     onDragPosition: on('edge-drag-position'),
     onApproach: on('edge-approach'),
+    onPreview: on('edge-preview'),
     onMainDragOver: on('main-drag-over'),
     onMainDrop: on('main-drop'),
     onNotice: on('incoming-notice'),

@@ -1,14 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod demo;
+mod droptarget;
 mod explorer;
 mod library;
 mod preview;
 mod storage;
 
 use serde::{Deserialize, Serialize};
+use droptarget::{Drag, Payload};
 use std::{
+    collections::HashMap,
     fs,
     path::PathBuf,
+    rc::Rc,
     process::Command,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -18,14 +22,17 @@ use std::{
 use storage::{Incoming, Offer, Source};
 use tauri::{
     ipc::{InvokeBody, Request, Response},
-    AppHandle, DragDropEvent, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use windows_sys::Win32::{
     Foundation::POINT,
     UI::{
-        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
-        WindowsAndMessaging::{GetClassNameW, GetCursorPos, GetParent, WindowFromPoint},
+        Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
+        WindowsAndMessaging::{
+            GetClassNameW, GetCursorPos, GetGUIThreadInfo, GetParent, GetSystemMetrics,
+            WindowFromPoint, GUITHREADINFO, SM_SWAPBUTTON,
+        },
     },
 };
 
@@ -90,6 +97,12 @@ fn slot(count: usize, y: f64, height: f64) -> usize {
     ((y / height * count as f64).floor().max(0.0) as usize).min(count - 1)
 }
 
+fn class_name(hwnd: windows_sys::Win32::Foundation::HWND) -> String {
+    let mut name = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) }.max(0) as usize;
+    String::from_utf16_lossy(&name[..len])
+}
+
 /// True when a press landed in an Explorer or desktop file view, where a drag carries files.
 fn shell_view_at(point: POINT) -> bool {
     unsafe {
@@ -98,9 +111,7 @@ fn shell_view_at(point: POINT) -> bool {
             if hwnd.is_null() {
                 return false;
             }
-            let mut name = [0u16; 64];
-            let len = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
-            if String::from_utf16_lossy(&name[..len]) == "SHELLDLL_DefView" {
+            if class_name(hwnd) == "SHELLDLL_DefView" {
                 return true;
             }
             hwnd = GetParent(hwnd);
@@ -109,11 +120,51 @@ fn shell_view_at(point: POINT) -> bool {
     false
 }
 
+/// True while any app runs an OLE drag and drop: Windows gives the mouse capture to an
+/// OLE window of this class for the whole drag. This works for touch pads, pens and swapped
+/// mouse buttons, and for drags that start in a browser, where button polling can miss.
+fn ole_drag_active() -> bool {
+    unsafe {
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        GetGUIThreadInfo(0, &mut info) != 0
+            && !info.hwndCapture.is_null()
+            && class_name(info.hwndCapture) == "CLIPBRDWNDCLASS"
+    }
+}
+
+/// The primary mouse button, which is the right one when the buttons are swapped.
+fn primary_held() -> bool {
+    let button = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+        VK_RBUTTON
+    } else {
+        VK_LBUTTON
+    };
+    unsafe { GetAsyncKeyState(button as i32) < 0 }
+}
+
+const MAX_BATCH: usize = 20;
+const MAX_TRANSFERS: usize = 60;
+
 #[derive(Clone, Serialize)]
-struct Staged {
+struct Outgoing {
+    id: String,
     #[serde(flatten)]
     offer: Offer,
+}
+
+#[derive(Clone, Serialize)]
+struct Link {
+    url: String,
+    title: String,
+}
+
+/// Files or a link picked for one person, ready for the page to offer.
+#[derive(Clone, Serialize)]
+struct Staged {
     recipient: String,
+    files: Vec<Outgoing>,
+    link: Option<Link>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -123,6 +174,12 @@ struct Notice {
     name: String,
     size: u64,
     thumbnail: Option<String>,
+    #[serde(default)]
+    count: u32,
+    #[serde(default)]
+    link: bool,
+    #[serde(default)]
+    url: Option<String>,
 }
 
 /// Physical-pixel geometry of the screen edge that sends files.
@@ -154,8 +211,8 @@ impl Zone {
 
 #[derive(Default)]
 struct Files {
-    source: Option<Source>,
-    incoming: Option<Incoming>,
+    sources: HashMap<String, Source>,
+    incoming: HashMap<String, Incoming>,
     saved: Option<PathBuf>,
     edge: Option<Edge>,
     /// Bumped on every group change, so a drop can tell the targets moved mid-drag.
@@ -163,12 +220,29 @@ struct Files {
     zones: [Option<Zone>; 2],
     drag_armed: bool,
     drag_generation: Option<u64>,
-    /// A file dropped on the main window, waiting for the page to say whose card it landed on.
-    pending: Option<PathBuf>,
+    /// Files or a link dropped on the main window, waiting for the page to say whose card it landed on.
+    pending: Option<Payload>,
+    /// Show both edges until this moment, so people can see where they appear.
+    preview_until: Option<std::time::Instant>,
+}
+
+/// Choices from the Settings dialog that the native side acts on.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Preferences {
+    edge_preview: bool,
+    tray: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self { edge_preview: true, tray: false }
+    }
 }
 
 struct AppState {
     demo: bool,
+    preferences: Mutex<Preferences>,
     folder: Mutex<PathBuf>,
     settings: PathBuf,
     files: Mutex<Files>,
@@ -192,17 +266,45 @@ fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-fn stage(state: &AppState, path: PathBuf, recipient: String) -> Result<Staged, String> {
+fn stage(state: &AppState, payload: Payload, recipient: String) -> Result<Staged, String> {
     let mut files = state.files.lock().map_err(message)?;
-    if files.source.is_some() {
-        return Err("Finish the current outgoing file first.".into());
-    }
     if !files.edge.as_ref().is_some_and(|edge| edge.has(&recipient)) {
         return Err("That person is no longer in the session.".into());
     }
-    let (source, offer) = Source::open(&path).map_err(message)?;
-    files.source = Some(source);
-    Ok(Staged { offer, recipient })
+    let paths = match payload {
+        Payload::Link { url, title } => {
+            return Ok(Staged { recipient, files: Vec::new(), link: Some(Link { url, title }) });
+        }
+        Payload::Files(paths) => paths,
+    };
+    if paths.len() > MAX_BATCH {
+        return Err(format!("Send up to {MAX_BATCH} files at a time."));
+    }
+    if files.sources.len() + paths.len() > MAX_TRANSFERS {
+        return Err("Too many files are waiting to send. Let some finish first.".into());
+    }
+    let mut staged = Vec::new();
+    for path in &paths {
+        let (source, offer) = Source::open(path).map_err(|error| {
+            if paths.len() > 1 {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name}: {error}")
+            } else {
+                error.to_string()
+            }
+        })?;
+        staged.push((uuid::Uuid::new_v4().to_string(), source, offer));
+    }
+    let mut outgoing = Vec::new();
+    for (id, source, offer) in staged {
+        files.sources.insert(id.clone(), source);
+        outgoing.push(Outgoing { id, offer });
+    }
+    Ok(Staged { recipient, files: outgoing, link: None })
+}
+
+fn transfer_id(id: &str) -> Result<(), String> {
+    uuid::Uuid::parse_str(id).map(drop).map_err(|_| "Invalid transfer.".into())
 }
 
 #[tauri::command]
@@ -293,27 +395,20 @@ async fn choose(window: WebviewWindow, recipient: String) -> Result<Option<Stage
         let label = edge_label(side);
         let edge = app.get_webview_window(label).ok_or("Missing edge.")?;
         let height = edge.inner_size().map_err(message)?.height as f64;
-        let paths = vec![PathBuf::from(path)];
-        let position = PhysicalPosition::new(16.0, height * (index as f64 + 0.5) / count as f64);
+        let paths: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        let (x, y) = (16.0, height * (index as f64 + 0.5) / count as f64);
         edge.show().map_err(message)?;
-        drag(
-            &app,
-            label,
-            &DragDropEvent::Enter {
-                paths: paths.clone(),
-                position,
-            },
-        );
+        drag(&app, label, Drag::Enter { payload: Payload::Files(paths.clone()), x, y });
         tokio::time::sleep(std::time::Duration::from_millis(950)).await;
-        drag(&app, label, &DragDropEvent::Drop { paths, position });
+        drag(&app, label, Drag::Drop { payload: Payload::Files(paths), x, y });
         edge.hide().map_err(message)?;
         return Ok(None);
     }
     tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
-            .set_title("Choose a file to send")
-            .pick_file()
-            .map(|path| stage(&app.state::<AppState>(), path, recipient))
+            .set_title("Choose files to send")
+            .pick_files()
+            .map(|paths| stage(&app.state::<AppState>(), Payload::Files(paths), recipient))
             .transpose()
     })
     .await
@@ -321,12 +416,12 @@ async fn choose(window: WebviewWindow, recipient: String) -> Result<Option<Stage
 }
 
 #[tauri::command]
-fn read_file(window: WebviewWindow, state: State<'_, AppState>) -> Result<Response, String> {
+fn read_file(window: WebviewWindow, state: State<'_, AppState>, id: String) -> Result<Response, String> {
     only_main(&window)?;
     let mut files = state.files.lock().map_err(message)?;
     files
-        .source
-        .as_mut()
+        .sources
+        .get_mut(&id)
         .ok_or("No outgoing file.")?
         .read()
         .map(Response::new)
@@ -334,9 +429,9 @@ fn read_file(window: WebviewWindow, state: State<'_, AppState>) -> Result<Respon
 }
 
 #[tauri::command]
-fn release_source(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
+fn release_source(window: WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
     only_main(&window)?;
-    state.files.lock().map_err(message)?.source = None;
+    state.files.lock().map_err(message)?.sources.remove(&id);
     Ok(())
 }
 
@@ -344,16 +439,23 @@ fn release_source(window: WebviewWindow, state: State<'_, AppState>) -> Result<(
 fn receive_file(
     window: WebviewWindow,
     state: State<'_, AppState>,
+    id: String,
     name: String,
     size: u64,
 ) -> Result<(), String> {
     only_main(&window)?;
+    transfer_id(&id)?;
     let mut files = state.files.lock().map_err(message)?;
-    if files.incoming.is_some() {
-        return Err("A file is already being received.".into());
+    if files.incoming.contains_key(&id) {
+        return Err("This file is already being received.".into());
+    }
+    if files.incoming.len() >= MAX_TRANSFERS {
+        return Err("Too many files are arriving at once.".into());
     }
     let folder = state.folder.lock().map_err(message)?;
-    files.incoming = Some(Incoming::create(&folder, name, size).map_err(message)?);
+    let record = Incoming::create(&folder, name, size).map_err(message)?;
+    drop(folder);
+    files.incoming.insert(id, record);
     Ok(())
 }
 
@@ -367,19 +469,24 @@ fn write_file(
     let InvokeBody::Raw(data) = req.body() else {
         return Err("Expected file data.".into());
     };
+    let id = req
+        .headers()
+        .get("x-transfer")
+        .and_then(|value| value.to_str().ok())
+        .ok_or("Missing transfer.")?;
     state
         .files
         .lock()
         .map_err(message)?
         .incoming
-        .as_mut()
+        .get_mut(id)
         .ok_or("No incoming file.")?
         .write(data)
         .map_err(message)
 }
 
 #[tauri::command]
-async fn finish_file(window: WebviewWindow, digest: String) -> Result<serde_json::Value, String> {
+async fn finish_file(window: WebviewWindow, id: String, digest: String) -> Result<serde_json::Value, String> {
     only_main(&window)?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -389,7 +496,7 @@ async fn finish_file(window: WebviewWindow, digest: String) -> Result<serde_json
             .lock()
             .map_err(message)?
             .incoming
-            .take()
+            .remove(&id)
             .ok_or("No incoming file.")?;
         let path = record.finish(&digest).map_err(message)?;
         let name = path
@@ -409,9 +516,9 @@ async fn finish_file(window: WebviewWindow, digest: String) -> Result<serde_json
 }
 
 #[tauri::command]
-fn release_incoming(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
+fn release_incoming(window: WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
     only_main(&window)?;
-    state.files.lock().map_err(message)?.incoming = None;
+    state.files.lock().map_err(message)?.incoming.remove(&id);
     Ok(())
 }
 
@@ -518,7 +625,7 @@ async fn library_reveal(window: WebviewWindow, name: String) -> Result<(), Strin
 }
 
 #[tauri::command]
-async fn source_thumbnail(window: WebviewWindow) -> Result<Option<String>, String> {
+async fn source_thumbnail(window: WebviewWindow, id: String) -> Result<Option<String>, String> {
     only_main(&window)?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -527,8 +634,8 @@ async fn source_thumbnail(window: WebviewWindow) -> Result<Option<String>, Strin
             .files
             .lock()
             .map_err(message)?
-            .source
-            .as_mut()
+            .sources
+            .get_mut(&id)
             .and_then(Source::preview_data);
         Ok(data.and_then(preview::thumbnail))
     })
@@ -578,11 +685,16 @@ async fn choose_folder(window: WebviewWindow) -> Result<Option<PathBuf>, String>
     .map_err(message)?
 }
 
-fn position_edges(app: &AppHandle) -> tauri::Result<()> {
+/// Fit both edge windows to a screen: the one under `at` when given, else the one Fling is on.
+fn position_edges(app: &AppHandle, at: Option<POINT>) -> tauri::Result<()> {
     let Some(main) = app.get_webview_window("main") else {
         return Ok(());
     };
-    let Some(monitor) = main.current_monitor()?.or(main.primary_monitor()?) else {
+    let under = match at {
+        Some(point) => app.monitor_from_point(point.x as f64, point.y as f64)?,
+        None => None,
+    };
+    let Some(monitor) = under.or(main.current_monitor()?).or(main.primary_monitor()?) else {
         return Ok(());
     };
     let work = monitor.work_area();
@@ -620,6 +732,7 @@ fn position_edges(app: &AppHandle) -> tauri::Result<()> {
 fn hide_edge(app: &AppHandle, side: usize) {
     if let Some(edge) = app.get_webview_window(edge_label(side)) {
         let _ = edge.emit("native-drag", false);
+        let _ = edge.emit("edge-preview", false);
         let _ = edge.hide();
     }
 }
@@ -635,24 +748,48 @@ fn monitor_edge(app: AppHandle) {
         let mut press_at = Instant::now();
         let mut press_shell = false;
         loop {
-            let (edge, zones, armed) = {
+            let (edge, mut zones, armed, preview) = {
                 let state = app.state::<AppState>();
-                let files = state.files.lock().unwrap();
+                let mut files = state.files.lock().unwrap();
+                if files.preview_until.is_some_and(|until| until <= Instant::now()) {
+                    files.preview_until = None;
+                }
                 (
                     files.edge.clone().filter(|edge| !edge.busy && !edge.empty()),
                     files.zones,
                     files.drag_armed,
+                    files.preview_until.is_some(),
                 )
             };
-            if let Some(edge) = edge {
+            if preview {
+                for side in 0..2 {
+                    if !shown[side] {
+                        shown[side] = true;
+                        if let Some(window) = app.get_webview_window(edge_label(side)) {
+                            let _ = window.show();
+                            let _ = window.emit("edge-preview", true);
+                        }
+                    }
+                }
+            } else if let Some(edge) = edge {
                 let mut cursor = POINT { x: 0, y: 0 };
-                // Sample only the local drag button and position. OLE confirms the file payload.
-                let held = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
+                // Sample the drag button and position. An OLE drag counts even when the button
+                // state is invisible to polling (touch pads, pens, swapped buttons).
+                let ole = ole_drag_active();
+                let ghosts = app.state::<AppState>().preferences.lock().unwrap().edge_preview;
+                let held = ole || primary_held();
                 let located = unsafe { GetCursorPos(&mut cursor) != 0 };
                 if held && !was_held {
                     press = cursor;
                     press_at = Instant::now();
                     press_shell = located && shell_view_at(cursor);
+                    // Follow the drag to whichever screen it starts on.
+                    let on_zones = matches!(zones, [Some(left), Some(right)]
+                        if cursor.x >= left.edge && cursor.x < right.edge
+                            && cursor.y >= left.top && cursor.y < left.bottom);
+                    if located && !on_zones && position_edges(&app, Some(cursor)).is_ok() {
+                        zones = app.state::<AppState>().files.lock().unwrap().zones;
+                    }
                 }
                 if !held && was_held && armed {
                     app.state::<AppState>().files.lock().unwrap().drag_armed = false;
@@ -660,7 +797,7 @@ fn monitor_edge(app: AppHandle) {
                 was_held = held;
                 // A press in Explorer or on the desktop that starts moving is a file drag: show both edges now.
                 let moved = (cursor.x - press.x).pow(2) + (cursor.y - press.y).pow(2);
-                let file_drag = held && (armed || (press_shell && moved > 100));
+                let file_drag = held && (armed || (press_shell && moved > 100) || (ole && moved > 400));
                 for side in 0..2 {
                     let Some(zone) = zones[side].filter(|_| !edge.people(side).is_empty()) else {
                         if shown[side] {
@@ -677,11 +814,12 @@ fn monitor_edge(app: AppHandle) {
                     // A long drag toward the edge from further away also counts.
                     // Presses that start near the edge (scroll bars, window borders) do not.
                     let approaching = held
+                        && ghosts
                         && on_screen
                         && distance < zone.approach
                         && zone.distance(press.x) > zone.approach
                         && press_at.elapsed() > Duration::from_millis(180);
-                    let active = inside || approaching || file_drag;
+                    let active = inside || approaching || (file_drag && ghosts);
                     if active {
                         last_active[side] = Instant::now();
                     }
@@ -733,7 +871,7 @@ fn monitor_edge(app: AppHandle) {
                 }
             }
             let state = app.state::<AppState>();
-            if shown.iter().any(|&shown| shown) || {
+            if preview || shown.iter().any(|&shown| shown) || {
                 let files = state.files.lock().unwrap();
                 files.edge.as_ref().is_some_and(|edge| !edge.busy && !edge.empty())
             } {
@@ -775,7 +913,7 @@ fn set_edge(
     files.generation += 1;
     drop(files);
     if first {
-        position_edges(app).map_err(message)?;
+        position_edges(app, None).map_err(message)?;
     }
     let edge = value.unwrap_or_default();
     for (side, name) in SIDES.iter().enumerate() {
@@ -806,7 +944,11 @@ fn notify_offer(window: WebviewWindow, notice: Notice) -> Result<(), String> {
     if notice.sender.encode_utf16().count() > 32
         || notice.name.encode_utf16().count() > 160
         || uuid::Uuid::parse_str(&notice.id).is_err()
-        || notice.size > 100 * 1024 * 1024
+        || notice.name.is_empty() && !notice.link
+        || notice.size > MAX_BATCH as u64 * 100 * 1024 * 1024
+        || notice.count as usize > MAX_BATCH
+        || (notice.link && notice.url.as_deref().and_then(droptarget::web_address).is_none())
+        || (!notice.link && notice.url.is_some())
         || notice
             .thumbnail
             .as_ref()
@@ -919,11 +1061,7 @@ fn show_home(window: WebviewWindow) -> Result<(), String> {
     if window.label() == "notice" {
         let _ = window.hide();
     }
-    if let Some(main) = window.app_handle().get_webview_window("main") {
-        main.unminimize()
-            .and_then(|_| main.set_focus())
-            .map_err(message)?;
-    }
+    show_main(window.app_handle());
     Ok(())
 }
 
@@ -957,14 +1095,30 @@ fn report(app: &AppHandle, result: Result<Staged, String>) {
     }
 }
 
-fn drag(app: &AppHandle, window: &str, event: &DragDropEvent) {
+/// What a drag carries, in a few words for the edge card.
+fn describe(payload: &Payload) -> (String, &'static str) {
+    match payload {
+        Payload::Files(paths) if paths.len() == 1 => (
+            paths[0].file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            "file",
+        ),
+        Payload::Files(paths) => (format!("{} files", paths.len()), "files"),
+        Payload::Link { url, title } => (
+            if title.is_empty() { url.clone() } else { title.clone() },
+            "link",
+        ),
+    }
+}
+
+/// Handles a drag over one of Fling's windows. Returns whether it can be dropped there.
+fn drag(app: &AppHandle, window: &str, event: Drag) -> bool {
     let state = app.state::<AppState>();
     let side = edge_side(window);
     if side.is_none() && window != "main" {
-        return;
+        return false;
     }
     let Some(webview) = app.get_webview_window(window) else {
-        return;
+        return false;
     };
     let can_send = state
         .files
@@ -974,75 +1128,155 @@ fn drag(app: &AppHandle, window: &str, event: &DragDropEvent) {
         .as_ref()
         .is_some_and(|e| !e.busy && !e.empty());
     let scale = webview.scale_factor().unwrap_or(1.0);
+    let position_event = if side.is_some() { "edge-drag-position" } else { "main-drag-over" };
     match event {
-        DragDropEvent::Enter {
-            paths, position, ..
-        } if can_send && paths.len() == 1 => {
+        Drag::Enter { payload, x, y } => {
+            if !can_send {
+                return false;
+            }
             let mut files = state.files.lock().unwrap();
             files.drag_generation = Some(files.generation);
-            // A real file drag passed over Fling: show the ghost targets at once.
+            // A real drag passed over Fling: show the ghost targets at once.
             files.drag_armed = true;
             drop(files);
             state.edge_changed.notify_one();
             let _ = webview.emit("native-drag", true);
-            let name = paths[0].file_name().unwrap_or_default().to_string_lossy();
+            let (name, kind) = describe(&payload);
             let _ = webview.emit(
-                if side.is_some() { "edge-drag-position" } else { "main-drag-over" },
-                serde_json::json!({"x":position.x / scale,"y":position.y / scale,"name":name}),
+                position_event,
+                serde_json::json!({"x": x / scale, "y": y / scale, "name": name, "kind": kind}),
             );
+            true
         }
-        DragDropEvent::Over { position } if can_send => {
-            let _ = webview.emit(
-                if side.is_some() { "edge-drag-position" } else { "main-drag-over" },
-                serde_json::json!({"x":position.x / scale,"y":position.y / scale}),
-            );
+        Drag::Over { x, y } => {
+            if can_send {
+                let _ = webview.emit(position_event, serde_json::json!({"x": x / scale, "y": y / scale}));
+            }
+            can_send
         }
-        DragDropEvent::Leave => {
+        Drag::Leave => {
             let _ = webview.emit("native-drag", false);
+            true
         }
-        DragDropEvent::Drop { paths, position } => {
+        Drag::Drop { payload, x, y } => {
             let _ = webview.emit("native-drag", false);
             if !can_send {
-                return;
+                return false;
             }
             let mut files = state.files.lock().unwrap();
             let Some(generation) = files.drag_generation.take() else {
-                return;
-            };
-            let [file] = paths.as_slice() else {
-                drop(files);
-                return report(app, Err("Drop one local file at a time.".into()));
+                return false;
             };
             if generation != files.generation {
                 drop(files);
-                return report(
-                    app,
-                    Err("Your group changed during the drag. Drop the file again.".into()),
-                );
+                report(app, Err("Your group changed during the drag. Drop it again.".into()));
+                return true;
             }
             let Some(side) = side else {
                 // The page knows which card is under the pointer; it answers with drop_to.
-                files.pending = Some(file.clone());
+                files.pending = Some(payload);
                 drop(files);
-                let _ = webview.emit(
-                    "main-drop",
-                    serde_json::json!({"x":position.x / scale,"y":position.y / scale}),
-                );
-                return;
+                let _ = webview.emit("main-drop", serde_json::json!({"x": x / scale, "y": y / scale}));
+                return true;
             };
             let people = files.edge.clone().unwrap_or_default().people(side).to_vec();
             drop(files);
-            let height = webview
-                .inner_size()
-                .map(|size| size.height as f64)
-                .unwrap_or(0.0);
-            let Some(person) = people.get(slot(people.len(), position.y, height)) else {
-                return;
-            };
-            report(app, stage(&state, file.clone(), person.id.clone()));
+            let height = webview.inner_size().map(|size| size.height as f64).unwrap_or(0.0);
+            if let Some(person) = people.get(slot(people.len(), y, height)) {
+                report(app, stage(&state, payload, person.id.clone()));
+            }
+            true
         }
-        _ => {}
     }
+}
+
+/// Gives a window Fling's drop target, which takes files and links. Must run on the UI thread.
+fn attach_drop(app: &AppHandle, label: &'static str) -> usize {
+    let Some(window) = app.get_webview_window(label) else {
+        return 0;
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return 0;
+    };
+    let handle = app.clone();
+    droptarget::attach(hwnd.0 as isize, Rc::new(move |event| drag(&handle, label, event)))
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+}
+
+#[tauri::command]
+fn set_settings(window: WebviewWindow, state: State<'_, AppState>, value: Preferences) -> Result<(), String> {
+    only_main(&window)?;
+    *state.preferences.lock().map_err(message)? = value;
+    if let Some(tray) = window.app_handle().tray_by_id("fling") {
+        tray.set_visible(value.tray).map_err(message)?;
+    }
+    if !value.tray {
+        show_main_if_hidden(window.app_handle());
+    }
+    Ok(())
+}
+
+fn show_main_if_hidden(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        if !main.is_visible().unwrap_or(true) {
+            show_main(app);
+        }
+    }
+}
+
+/// The icon beside the clock, shown when Fling is set to live in the system tray.
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    };
+    let open = MenuItem::with_id(app, "open", "Open Fling", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Fling", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let tray = TrayIconBuilder::with_id("fling")
+        .icon(window_icon())
+        .tooltip("Fling")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    tray.set_visible(false)
+}
+
+#[tauri::command]
+fn open_link(window: WebviewWindow, url: String) -> Result<(), String> {
+    if !matches!(window.label(), "main" | "notice") {
+        return Err("Request denied.".into());
+    }
+    let url = droptarget::web_address(&url).ok_or("Fling only opens web links.")?;
+    explorer::open_url(&url).map_err(message)
+}
+
+/// Shows both screen edges for a few seconds, so people can check where they appear.
+#[tauri::command]
+fn preview_edges(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
+    only_main(&window)?;
+    position_edges(window.app_handle(), None).map_err(message)?;
+    state.files.lock().map_err(message)?.preview_until =
+        Some(std::time::Instant::now() + std::time::Duration::from_millis(2600));
+    state.edge_changed.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1054,7 +1288,7 @@ fn drop_to(
     only_main(&window)?;
     let path = state.files.lock().map_err(message)?.pending.take();
     match (path, recipient) {
-        (Some(path), Some(recipient)) => stage(&state, path, recipient).map(Some),
+        (Some(payload), Some(recipient)) => stage(&state, payload, recipient).map(Some),
         _ => Ok(None),
     }
 }
@@ -1116,6 +1350,7 @@ fn main() {
                 .unwrap_or(default_folder);
             app.manage(AppState {
                 demo: demo_peer,
+                preferences: Mutex::new(Preferences::default()),
                 folder: Mutex::new(folder),
                 settings,
                 files: Mutex::new(Files::default()),
@@ -1136,6 +1371,7 @@ fn main() {
                 .data_directory(directory.clone())
                 .additional_browser_args(BROWSER_ARGS)
                 .on_navigation(local_page)
+                .disable_drag_drop_handler()
                 .inner_size(940.0, 720.0)
                 .min_inner_size(780.0, 560.0)
                 .build()?;
@@ -1149,6 +1385,7 @@ fn main() {
                     .data_directory(directory.clone())
                     .additional_browser_args(BROWSER_ARGS)
                     .on_navigation(local_page)
+                    .disable_drag_drop_handler()
                     .decorations(false)
                     .transparent(true)
                     .shadow(false)
@@ -1179,16 +1416,45 @@ fn main() {
                 let _ = demo::start(demo_port, lan);
             }
             monitor_edge(app.handle().clone());
+            let _ = build_tray(app.handle());
+            // WebView2 may finish its own windows a moment after the builder returns, so
+            // attach the drop targets again shortly after.
+            const DROP_WINDOWS: [&str; 3] = ["main", "edge-left", "edge-right"];
+            for label in DROP_WINDOWS {
+                attach_drop(app.handle(), label);
+            }
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                for delay in [400, 1600] {
+                    tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                    let app = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        for label in DROP_WINDOWS {
+                            attach_drop(&app, label);
+                        }
+                    });
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
             let app = window.app_handle();
             match event {
-                WindowEvent::DragDrop(event) => drag(app, window.label(), event),
                 WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. }
                     if window.label() == "main" =>
                 {
-                    let _ = position_edges(app);
+                    let _ = position_edges(app, None);
+                }
+                WindowEvent::CloseRequested { api, .. } if window.label() == "main" && in_tray(app) => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                WindowEvent::Resized(_)
+                    if window.label() == "main"
+                        && in_tray(app)
+                        && window.is_minimized().unwrap_or(false) =>
+                {
+                    let _ = window.hide();
                 }
                 WindowEvent::Destroyed if window.label() == "main" => app.exit(0),
                 _ => {}
@@ -1220,10 +1486,18 @@ fn main() {
             library_read,
             library_open,
             library_reveal,
-            lan_find
+            lan_find,
+            open_link,
+            preview_edges,
+            set_settings
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Fling");
+}
+
+fn in_tray(app: &AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .is_some_and(|state| state.preferences.lock().is_ok_and(|p| p.tray))
 }
 
 fn local_page(url: &tauri::Url) -> bool {
