@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod bundle;
+mod clipboard;
 mod demo;
 mod droptarget;
 mod explorer;
 mod library;
 mod preview;
 mod storage;
+mod updater;
 
 use serde::{Deserialize, Serialize};
 use droptarget::{Drag, Payload};
@@ -151,6 +154,13 @@ struct Outgoing {
     id: String,
     #[serde(flatten)]
     offer: Offer,
+    /// A folder Fling zipped for the trip; the receiver unpacks it.
+    folder: bool,
+}
+
+/// Where Fling packs folders before sending them.
+fn outgoing_temp() -> PathBuf {
+    std::env::temp_dir().join("Fling").join("outgoing")
 }
 
 #[derive(Clone, Serialize)]
@@ -180,6 +190,8 @@ struct Notice {
     link: bool,
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    text: bool,
 }
 
 /// Physical-pixel geometry of the screen edge that sends files.
@@ -212,6 +224,8 @@ impl Zone {
 #[derive(Default)]
 struct Files {
     sources: HashMap<String, Source>,
+    /// Temporary zips of folders being sent, removed when their transfer ends.
+    packed: HashMap<String, PathBuf>,
     incoming: HashMap<String, Incoming>,
     saved: Option<PathBuf>,
     edge: Option<Edge>,
@@ -241,6 +255,11 @@ impl Default for Preferences {
 }
 
 struct AppState {
+    /// The last image read from the clipboard, as PNG, ready to send.
+    clipboard_image: Mutex<Option<Vec<u8>>>,
+    /// The release found by the last update check.
+    update: Mutex<Option<updater::Release>>,
+    updates: bool,
     demo: bool,
     preferences: Mutex<Preferences>,
     folder: Mutex<PathBuf>,
@@ -266,39 +285,84 @@ fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+/// Opens the files (packing any folders) for one person. Runs off the UI thread:
+/// zipping a folder can take a moment.
 fn stage(state: &AppState, payload: Payload, recipient: String) -> Result<Staged, String> {
-    let mut files = state.files.lock().map_err(message)?;
-    if !files.edge.as_ref().is_some_and(|edge| edge.has(&recipient)) {
-        return Err("That person is no longer in the session.".into());
-    }
-    let paths = match payload {
-        Payload::Link { url, title } => {
-            return Ok(Staged { recipient, files: Vec::new(), link: Some(Link { url, title }) });
+    let paths = {
+        let files = state.files.lock().map_err(message)?;
+        if !files.edge.as_ref().is_some_and(|edge| edge.has(&recipient)) {
+            return Err("That person is no longer in the session.".into());
         }
-        Payload::Files(paths) => paths,
+        let paths = match payload {
+            Payload::Link { url, title } => {
+                return Ok(Staged { recipient, files: Vec::new(), link: Some(Link { url, title }) });
+            }
+            Payload::Files(paths) => paths,
+        };
+        if paths.len() > MAX_BATCH {
+            return Err(format!("Send up to {MAX_BATCH} files at a time."));
+        }
+        if files.sources.len() + paths.len() > MAX_TRANSFERS {
+            return Err("Too many files are waiting to send. Let some finish first.".into());
+        }
+        paths
     };
-    if paths.len() > MAX_BATCH {
-        return Err(format!("Send up to {MAX_BATCH} files at a time."));
-    }
-    if files.sources.len() + paths.len() > MAX_TRANSFERS {
-        return Err("Too many files are waiting to send. Let some finish first.".into());
-    }
     let mut staged = Vec::new();
+    let cleanup = |staged: &Vec<(String, Source, Offer, Option<PathBuf>)>| {
+        for (_, _, _, temp) in staged {
+            if let Some(temp) = temp {
+                let _ = fs::remove_dir_all(temp);
+            }
+        }
+    };
     for path in &paths {
-        let (source, offer) = Source::open(path).map_err(|error| {
+        let label = |error: String| {
             if paths.len() > 1 {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name}: {error}")
             } else {
-                error.to_string()
+                error
             }
-        })?;
-        staged.push((uuid::Uuid::new_v4().to_string(), source, offer));
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let (file, temp) = if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) {
+            let temp = outgoing_temp().join(&id);
+            match bundle::pack(path, &temp) {
+                Ok(zip) => (zip, Some(temp)),
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&temp);
+                    cleanup(&staged);
+                    return Err(label(error.to_string()));
+                }
+            }
+        } else {
+            (path.clone(), None)
+        };
+        match Source::open(&file) {
+            Ok((source, offer)) => staged.push((id, source, offer, temp)),
+            Err(error) => {
+                if let Some(temp) = temp {
+                    let _ = fs::remove_dir_all(temp);
+                }
+                cleanup(&staged);
+                let text = if file != *path && error.to_string().contains("100 MiB") {
+                    "That folder is over 100 MB once zipped.".to_string()
+                } else {
+                    error.to_string()
+                };
+                return Err(label(text));
+            }
+        }
     }
+    let mut files = state.files.lock().map_err(message)?;
     let mut outgoing = Vec::new();
-    for (id, source, offer) in staged {
+    for (id, source, offer, temp) in staged {
         files.sources.insert(id.clone(), source);
-        outgoing.push(Outgoing { id, offer });
+        let folder = temp.is_some();
+        if let Some(temp) = temp {
+            files.packed.insert(id.clone(), temp);
+        }
+        outgoing.push(Outgoing { id, offer, folder });
     }
     Ok(Staged { recipient, files: outgoing, link: None })
 }
@@ -312,7 +376,8 @@ fn config(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_jso
     only_main(&window)?;
     let folder = state.folder.lock().map_err(message)?;
     Ok(serde_json::json!({"demo": state.demo, "folder":*folder, "demoPort":state.demo_port,
-        "lan": state.lan, "addresses": lan_addresses()}))
+        "lan": state.lan, "addresses": lan_addresses(), "updates": state.updates,
+        "version": env!("CARGO_PKG_VERSION")}))
 }
 
 /// This PC's addresses on private networks, for joiners who type the host's address by hand.
@@ -431,7 +496,12 @@ fn read_file(window: WebviewWindow, state: State<'_, AppState>, id: String) -> R
 #[tauri::command]
 fn release_source(window: WebviewWindow, state: State<'_, AppState>, id: String) -> Result<(), String> {
     only_main(&window)?;
-    state.files.lock().map_err(message)?.sources.remove(&id);
+    let mut files = state.files.lock().map_err(message)?;
+    files.sources.remove(&id);
+    if let Some(temp) = files.packed.remove(&id) {
+        drop(files);
+        let _ = fs::remove_dir_all(temp);
+    }
     Ok(())
 }
 
@@ -949,6 +1019,7 @@ fn notify_offer(window: WebviewWindow, notice: Notice) -> Result<(), String> {
         || notice.count as usize > MAX_BATCH
         || (notice.link && notice.url.as_deref().and_then(droptarget::web_address).is_none())
         || (!notice.link && notice.url.is_some())
+        || (notice.text && (notice.link || notice.size != 0 || notice.count != 0))
         || notice
             .thumbnail
             .as_ref()
@@ -1183,7 +1254,10 @@ fn drag(app: &AppHandle, window: &str, event: Drag) -> bool {
             drop(files);
             let height = webview.inner_size().map(|size| size.height as f64).unwrap_or(0.0);
             if let Some(person) = people.get(slot(people.len(), y, height)) {
-                report(app, stage(&state, payload, person.id.clone()));
+                let (app, id) = (app.clone(), person.id.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    report(&app, stage(&app.state::<AppState>(), payload, id));
+                });
             }
             true
         }
@@ -1268,6 +1342,41 @@ fn open_link(window: WebviewWindow, url: String) -> Result<(), String> {
     explorer::open_url(&url).map_err(message)
 }
 
+/// Looks for a newer release on GitHub.
+#[tauri::command]
+async fn update_check(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Option<updater::Release>, String> {
+    only_main(&window)?;
+    if !state.updates {
+        return Ok(None);
+    }
+    let release = updater::check().await?;
+    *state.update.lock().map_err(message)? = release.clone();
+    Ok(release)
+}
+
+/// Installs the release found by the last check, then starts the new copy and quits.
+#[tauri::command]
+async fn update_install(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
+    only_main(&window)?;
+    let release = state.update.lock().map_err(message)?.clone().ok_or("There's no update to install.")?;
+    let exe = updater::install(&release).await?;
+    std::process::Command::new(&exe)
+        .arg("--after-update")
+        .spawn()
+        .map_err(|error| format!("The update is installed. Start Fling again to use it ({error})."))?;
+    window.app_handle().exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn update_page(window: WebviewWindow) -> Result<(), String> {
+    only_main(&window)?;
+    explorer::open_url(updater::PAGE).map_err(message)
+}
+
 /// Shows both screen edges for a few seconds, so people can check where they appear.
 #[tauri::command]
 fn preview_edges(window: WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
@@ -1280,17 +1389,99 @@ fn preview_edges(window: WebviewWindow, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
-fn drop_to(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    recipient: Option<String>,
-) -> Result<Option<Staged>, String> {
+async fn drop_to(window: WebviewWindow, recipient: Option<String>) -> Result<Option<Staged>, String> {
     only_main(&window)?;
-    let path = state.files.lock().map_err(message)?.pending.take();
-    match (path, recipient) {
-        (Some(payload), Some(recipient)) => stage(&state, payload, recipient).map(Some),
-        _ => Ok(None),
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let path = state.files.lock().map_err(message)?.pending.take();
+        match (path, recipient) {
+            (Some(payload), Some(recipient)) => stage(&state, payload, recipient).map(Some),
+            _ => Ok(None),
+        }
+    })
+    .await
+    .map_err(message)?
+}
+
+/// What is on the clipboard: text, and a preview of any image (kept natively for sending).
+#[tauri::command]
+async fn read_clipboard(window: WebviewWindow) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let copied = clipboard::read();
+        let preview = copied.image.clone().and_then(preview::thumbnail);
+        let size = copied.image.as_ref().map(Vec::len);
+        *app.state::<AppState>().clipboard_image.lock().map_err(message)? = copied.image;
+        Ok(serde_json::json!({ "text": copied.text, "image": preview, "imageSize": size }))
+    })
+    .await
+    .map_err(message)?
+}
+
+/// Sends the clipboard image read last as a PNG file.
+#[tauri::command]
+async fn send_clipboard_image(window: WebviewWindow, recipient: String, name: String) -> Result<Staged, String> {
+    only_main(&window)?;
+    if !storage::valid_name(&name) || !name.to_ascii_lowercase().ends_with(".png") {
+        return Err("Invalid image name.".into());
     }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let image = state.clipboard_image.lock().map_err(message)?.take().ok_or("Copy an image first.")?;
+        let temp = outgoing_temp().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&temp).map_err(message)?;
+        let path = temp.join(&name);
+        if let Err(error) = fs::write(&path, image) {
+            let _ = fs::remove_dir_all(&temp);
+            return Err(message(error));
+        }
+        match stage(&state, Payload::Files(vec![path]), recipient) {
+            Ok(staged) => {
+                if let Some(file) = staged.files.first() {
+                    state.files.lock().map_err(message)?.packed.insert(file.id.clone(), temp);
+                }
+                Ok(staged)
+            }
+            Err(error) => {
+                let _ = fs::remove_dir_all(&temp);
+                Err(error)
+            }
+        }
+    })
+    .await
+    .map_err(message)?
+}
+
+/// Unpacks a received folder zip in the save folder. Returns the new folder's name.
+#[tauri::command]
+async fn unpack_folder(window: WebviewWindow, name: String) -> Result<String, String> {
+    only_main(&window)?;
+    if !name.to_ascii_lowercase().ends_with(".zip") {
+        return Err("Not a folder archive.".into());
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = library_file(&app, &name)?;
+        bundle::unpack(&path).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn library_open_folder(window: WebviewWindow, name: String) -> Result<(), String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app.state::<AppState>().folder.lock().map_err(message)?.clone();
+        let path = library::resolve_folder(&folder, &name).map_err(message)?;
+        explorer::show(&path, None).map_err(message)
+    })
+    .await
+    .map_err(message)?
 }
 
 /// The taskbar and title bar icon, decoded from the same artwork as the in-app logo.
@@ -1314,6 +1505,15 @@ fn main() {
         })
         .unwrap_or(0);
     let demo_peer = index > 0;
+    if std::env::args().any(|arg| arg == "--after-update") {
+        // Let the copy that installed the update quit and free its ports.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+    // Automated runs and development builds never update themselves.
+    let updates = !demo_peer
+        && !cfg!(debug_assertions)
+        && std::env::var_os("EDGEDROP_DATA_DIR").is_none()
+        && std::env::var("EDGEDROP_UPDATES").map_or(true, |value| value != "0");
     let demo_port = std::env::var("EDGEDROP_DEMO_PORT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
@@ -1349,6 +1549,9 @@ fn main() {
                 .filter(|path| path.is_absolute())
                 .unwrap_or(default_folder);
             app.manage(AppState {
+                clipboard_image: Mutex::new(None),
+                update: Mutex::new(None),
+                updates,
                 demo: demo_peer,
                 preferences: Mutex::new(Preferences::default()),
                 folder: Mutex::new(folder),
@@ -1414,6 +1617,19 @@ fn main() {
                 .build()?;
             if !demo_peer {
                 let _ = demo::start(demo_port, lan);
+            }
+            // Folder zips left behind by a crash. Other Fling windows (demo partners) may be
+            // sending right now, so only clear ones older than a day.
+            for entry in fs::read_dir(outgoing_temp()).into_iter().flatten().flatten() {
+                let old = entry.metadata().and_then(|m| m.modified()).ok()
+                    .and_then(|time| time.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() > 86_400);
+                if old {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+            if updates {
+                updater::clean_up();
             }
             monitor_edge(app.handle().clone());
             let _ = build_tray(app.handle());
@@ -1489,7 +1705,14 @@ fn main() {
             lan_find,
             open_link,
             preview_edges,
-            set_settings
+            set_settings,
+            unpack_folder,
+            library_open_folder,
+            read_clipboard,
+            send_clipboard_image,
+            update_check,
+            update_install,
+            update_page
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Fling");

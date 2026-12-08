@@ -62,7 +62,8 @@ const Library = {
       const entry = History.forFile(file.name);
       return { ...file, from: entry?.from || '', session: entry?.session || '' };
     });
-    const links = History.links().map((entry) => ({ link: true, name: entry.title || entry.url, url: entry.url,
+    const links = History.links().map((entry) => ({ link: true, text: entry.kind === 'text' ? entry.text : null,
+      name: entry.kind === 'text' ? entry.text.slice(0, 80) : entry.title || entry.url, url: entry.url || '',
       title: entry.title, from: entry.from, session: entry.session, modified: entry.at, size: 0 }));
     return [...files, ...links].sort((a, b) => b.modified - a.modified);
   },
@@ -70,9 +71,11 @@ const Library = {
   visible() {
     const query = this.query.trim().toLowerCase();
     return this.items().filter((item) =>
-      (this.filter === 'all' || (item.link ? this.filter === 'link' : bucketOf(item.name) === this.filter)) &&
+      (this.filter === 'all' || (item.link ? this.filter === 'link'
+        : item.folder ? this.filter === 'other' : bucketOf(item.name) === this.filter)) &&
       (!this.from || item.from === this.from) && (!this.session || item.session === this.session) &&
-      (!query || item.name.toLowerCase().includes(query) || (item.url || '').toLowerCase().includes(query)));
+      (!query || item.name.toLowerCase().includes(query) || (item.url || '').toLowerCase().includes(query) ||
+        (item.text || '').toLowerCase().includes(query)));
   },
 
   /** Fill the From and Session dropdowns from what is on show. */
@@ -131,7 +134,7 @@ const Library = {
     $('libraryCount').textContent = total > 99 ? '99+' : String(total);
     $('librarySummary').textContent = total
       ? [fileCount ? `${fileCount} file${fileCount === 1 ? '' : 's'} · ${readableSize(items.reduce((sum, item) => sum + item.size, 0))}` : '',
-        linkCount ? `${linkCount} link${linkCount === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')
+        linkCount ? `${linkCount} ${linkCount === 1 ? 'link or note' : 'links & notes'}` : ''].filter(Boolean).join(' · ')
       : 'Files and links your group sends you.';
     for (const button of $('libraryFilters').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.kind === this.filter));
@@ -154,8 +157,8 @@ const Library = {
       const key = file.link ? `link|${file.modified}` : this.key(file);
       let card = existing.get(key);
       if (!card) {
-        card = file.link ? this.linkCard(file) : this.card(file);
-        if (!file.link) this.observer.observe(card);
+        card = file.text != null ? this.textCard(file) : file.link ? this.linkCard(file) : file.folder ? this.folderCard(file) : this.card(file);
+        if (!file.link && !file.folder) this.observer.observe(card);
       }
       card.querySelector('.card-from').textContent = file.from ? `From ${file.from}` : '';
       card.dataset.index = String(start + index);
@@ -181,11 +184,41 @@ const Library = {
     card.querySelector('.card-size').textContent = readableSize(file.size);
     card.setAttribute('aria-label', `${file.name}, ${readableSize(file.size)}`);
     card.onclick = () => {
-      const files = this.visible().filter((item) => !item.link);
+      const files = this.visible().filter((item) => !item.link && !item.folder);
       Viewer.open(files, Math.max(0, files.findIndex((item) => item.name === file.name)));
     };
     const cached = this.thumbs.get(card.dataset.key);
     if (cached) this.applyThumb(card, cached);
+    return card;
+  },
+
+  folderCard(item) {
+    const card = document.createElement('button');
+    card.className = 'file-card folder-card';
+    card.dataset.key = this.key(item);
+    card.title = item.name;
+    card.innerHTML = '<span class="card-media" data-kind="folder"><span class="file-mark xl"></span></span>' +
+      '<span class="card-badge">New</span><span class="card-body"><strong class="card-name"></strong>' +
+      '<span class="card-meta"><span class="card-size">Folder</span><span class="card-time"></span></span><span class="card-from"></span></span>';
+    paintMark(card.querySelector('.file-mark'), item.name, 'folder');
+    card.querySelector('.card-name').textContent = item.name;
+    card.setAttribute('aria-label', `Open folder ${item.name}`);
+    card.onclick = () => api.openFolder(item.name).catch((error) => say(error.message));
+    return card;
+  },
+
+  textCard(item) {
+    const card = document.createElement('button');
+    card.className = 'file-card text-card';
+    card.dataset.key = `link|${item.modified}`;
+    card.title = 'Click to copy';
+    card.innerHTML = '<span class="card-media" data-kind="text"><pre class="card-snippet"></pre></span>' +
+      '<span class="card-body"><strong class="card-name"></strong>' +
+      '<span class="card-meta"><span class="card-size">Text · click to copy</span><span class="card-time"></span></span><span class="card-from"></span></span>';
+    card.querySelector('.card-snippet').textContent = item.text.slice(0, 600);
+    card.querySelector('.card-name').textContent = item.text.split('\n')[0].slice(0, 80);
+    card.setAttribute('aria-label', `Copy text: ${item.text.slice(0, 80)}`);
+    card.onclick = () => void navigator.clipboard.writeText(item.text).then(() => say('Text copied.'));
     return card;
   },
 
@@ -263,9 +296,12 @@ const Library = {
   async openByName(name) {
     this.filter = 'all';
     if (!this.files.some((file) => file.name === name)) await this.refresh();
-    const index = this.files.findIndex((file) => file.name === name);
+    const entry = this.files.find((file) => file.name === name);
+    if (entry?.folder) return api.openFolder(name).catch((error) => say(error.message));
+    const files = this.files.filter((file) => !file.folder);
+    const index = files.findIndex((file) => file.name === name);
     if (index < 0) return say('That file is no longer in your save folder.');
-    Viewer.open(this.files, index);
+    Viewer.open(files, index);
   }
 };
 

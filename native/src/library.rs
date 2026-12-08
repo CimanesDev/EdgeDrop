@@ -17,6 +17,7 @@ pub struct Entry {
     name: String,
     size: u64,
     modified: u64,
+    folder: bool,
 }
 
 fn error(message: &str) -> io::Error {
@@ -50,7 +51,7 @@ pub fn list(folder: &Path) -> io::Result<Vec<Entry>> {
                 return None;
             }
             let metadata = item.metadata().ok()?;
-            if !metadata.is_file() || item.file_type().ok()?.is_symlink() {
+            if !(metadata.is_file() || metadata.is_dir()) || item.file_type().ok()?.is_symlink() {
                 return None;
             }
             let modified = metadata
@@ -59,12 +60,25 @@ pub fn list(folder: &Path) -> io::Result<Vec<Entry>> {
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map(|time| time.as_millis() as u64)
                 .unwrap_or_default();
-            Some(Entry { name, size: metadata.len(), modified })
+            let folder = metadata.is_dir();
+            Some(Entry { name, size: if folder { 0 } else { metadata.len() }, modified, folder })
         })
         .collect();
     entries.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
     entries.truncate(MAX_ENTRIES);
     Ok(entries)
+}
+
+/// Resolve a bare folder name inside `folder`, refusing paths, hidden folders and links.
+pub fn resolve_folder(folder: &Path, name: &str) -> io::Result<PathBuf> {
+    if !valid_name(name) || name.starts_with('.') {
+        return Err(error("That folder is not in your save folder."));
+    }
+    let path = folder.join(name);
+    if !fs::symlink_metadata(&path)?.is_dir() {
+        return Err(error("That folder is not in your save folder."));
+    }
+    Ok(path)
 }
 
 /// Read up to `limit` bytes of a file for an in-app preview.
@@ -114,14 +128,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lists_and_resolves_only_plain_files() {
+    fn lists_files_and_folders_and_resolves_plain_files() {
         let dir = std::env::temp_dir().join(format!("fling-lib-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("photo.png"), b"x").unwrap();
         fs::write(dir.join(".hidden.partial"), b"x").unwrap();
         fs::create_dir(dir.join("folder")).unwrap();
-        let names: Vec<_> = list(&dir).unwrap().into_iter().map(|e| e.name).collect();
-        assert_eq!(names, ["photo.png"]);
+        let mut names: Vec<_> = list(&dir).unwrap().into_iter().map(|e| (e.name, e.folder)).collect();
+        names.sort();
+        assert_eq!(names, [("folder".to_string(), true), ("photo.png".to_string(), false)]);
+        assert!(resolve_folder(&dir, "folder").is_ok() && resolve_folder(&dir, "photo.png").is_err());
+        assert!(resolve_folder(&dir, "..").is_err());
         assert!(resolve(&dir, "photo.png").is_ok());
         for bad in ["../photo.png", ".hidden.partial", "folder", "missing.txt", r"a\b"] {
             assert!(resolve(&dir, bad).is_err(), "{bad}");

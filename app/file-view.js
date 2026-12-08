@@ -46,15 +46,15 @@ const KIND_ICONS = {
   text: '<path d="M7 6.5L3.5 10 7 13.5M13 6.5l3.5 3.5-3.5 3.5M11 5l-2 10"/>',
   doc: '<path d="M5 2.5h6.5L16 7v10a.5.5 0 0 1-.5.5h-10A1 1 0 0 1 4.5 16.5V3.5a1 1 0 0 1 .5-1z"/><path d="M11.5 2.5V7H16M7 10.5h6M7 13.5h6"/>',
   archive: '<rect x="3" y="4" width="14" height="12.5" rx="2"/><path d="M3 8h14M10 4v2M10 9.5v1.5M10 12.5V14"/>',
-  file: '<path d="M5 2.5h6.5L16 7v10a.5.5 0 0 1-.5.5h-10A1 1 0 0 1 4.5 16.5V3.5a1 1 0 0 1 .5-1z"/><path d="M11.5 2.5V7H16"/>'
+  file: '<path d="M5 2.5h6.5L16 7v10a.5.5 0 0 1-.5.5h-10A1 1 0 0 1 4.5 16.5V3.5a1 1 0 0 1 .5-1z"/><path d="M11.5 2.5V7H16"/>',
+  folder: '<path d="M2.5 6a1.5 1.5 0 0 1 1.5-1.5h3.6l1.8 2h6.6A1.5 1.5 0 0 1 17.5 8v7a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15z"/>'
 };
 
 /** Fill a .file-mark with an icon and extension label. The name is only used through textContent. */
-function paintMark(mark, name) {
-  const kind = kindOf(name);
+function paintMark(mark, name, kind = kindOf(name)) {
   mark.dataset.kind = kind;
   mark.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${KIND_ICONS[kind]}</svg><b></b>`;
-  mark.querySelector('b').textContent = (extensionOf(name) || 'file').slice(0, 5).toUpperCase();
+  mark.querySelector('b').textContent = kind === 'folder' ? 'FOLDER' : (extensionOf(name) || 'file').slice(0, 5).toUpperCase();
 }
 
 function showThumbnail(image, mark, file, key = 'thumbnail') {

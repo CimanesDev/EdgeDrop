@@ -9,7 +9,7 @@ const MAX_OPEN = 60;
 const VERSION = 2;
 const UUID = /^[a-f0-9-]{36}$/i;
 const TIMEOUT = 45_000;
-const MAX_CONTROL = 24 * 1024;
+const MAX_CONTROL = 48 * 1024;
 
 function imagePreview(value) {
   return typeof value === 'string' && value.length <= 22_000 &&
@@ -160,7 +160,7 @@ class Peer {
     }
     const batch = crypto.randomUUID();
     const records = files.map((file) => ({ id: file.id, batch, count: files.length, name: file.name, size: file.size,
-      phase: 'preparing', sent: 0, ack: 0, progress: 0, to: this.name }));
+      folder: Boolean(file.folder), phase: 'preparing', sent: 0, ack: 0, progress: 0, to: this.name }));
     for (const tx of records) {
       this.txs.set(tx.id, tx);
       this.arm(tx, () => this.cancelTx(tx.id, 'The offer timed out.'));
@@ -176,8 +176,15 @@ class Peer {
       tx.phase = 'offered';
       this.arm(tx, () => this.cancelTx(tx.id, 'The offer timed out.'));
       this.send({ kind: 'offer', id: tx.id, batch, count: tx.count, name: tx.name, size: tx.size,
-        ...(thumbnail ? { thumbnail } : {}) });
+        ...(tx.folder ? { folder: true } : {}), ...(thumbnail ? { thumbnail } : {}) });
     }
+    this.update();
+  }
+
+  sendText(text) {
+    if (this.state !== 'ready') return;
+    this.send({ kind: 'text', id: crypto.randomUUID(), text });
+    this.message = `Sent text to ${this.name}`;
     this.update();
   }
 
@@ -269,7 +276,7 @@ class Peer {
     }
     if (data.length > MAX_CONTROL) throw Error('Oversized control message');
     const msg = JSON.parse(data);
-    if (!['offer', 'link'].includes(msg.kind) && data.length > 2048) throw Error('Oversized control message');
+    if (!['offer', 'link', 'text'].includes(msg.kind) && data.length > 2048) throw Error('Oversized control message');
     if (msg.kind === 'confirm') {
       if (msg.version !== VERSION) {
         return this.end(`${this.name} has a different version of Fling. Update both PCs from the Fling website.`);
@@ -294,6 +301,7 @@ class Peer {
         }
         // `count` counts acknowledged chunks; `batchSize` is how many files came in this offer.
         const record = { id: msg.id, batch, batchSize: count, name: msg.name, size: msg.size, phase: 'offered',
+          folder: msg.folder === true && /\.zip$/i.test(msg.name),
           count: 0, progress: 0, from: this.name, thumbnail: imagePreview(msg.thumbnail) };
         this.rxs.set(msg.id, record);
         this.message = '';
@@ -307,6 +315,11 @@ class Peer {
         if (url.length > 4096 || !/^https?:\/\/[^\s]+$/i.test(url)) throw Error('Invalid link');
         const title = typeof msg.title === 'string' ? msg.title.replace(/\p{C}/gu, ' ').trim().slice(0, 300) : '';
         this.owner.receivedLink(this, { id: msg.id, url, title });
+        return;
+      }
+      case 'text': {
+        if (typeof msg.text !== 'string' || !msg.text.trim() || msg.text.length > 10_000) throw Error('Invalid text');
+        this.owner.receivedText(this, { id: msg.id, text: msg.text });
         return;
       }
       case 'accept':
@@ -338,8 +351,15 @@ class Peer {
           if (this.rxs.get(rx.id) !== rx) return;
           this.send({ kind: 'complete', id: rx.id });
           this.clearRx(rx.id);
+          if (rx.folder) {
+            // Folders travel zipped; unpack into a new folder and keep the zip only if that fails.
+            try {
+              saved.name = await api.unpackFolder(saved.name);
+              saved.isFolder = true;
+            } catch (error) { this.owner.message = error.message; }
+          }
           this.owner.received(this, saved, rx);
-          this.message = `Saved ${saved.name}`;
+          this.message = saved.isFolder ? `Saved folder ${saved.name}` : `Saved ${saved.name}`;
           this.update();
         } catch {
           if (this.rxs.get(rx.id) === rx) this.cancelRx(rx.id, 'Could not verify or save the received file.');

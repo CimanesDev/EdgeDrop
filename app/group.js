@@ -171,6 +171,7 @@ class Group {
     }
     this.message = '';
     if (staged.link) return partner.sendLink(staged.link);
+    if (staged.text) return partner.sendText(staged.text);
     return partner.offer(staged);
   }
 
@@ -197,7 +198,7 @@ class Group {
   }
 
   receivedLink(link, item) {
-    const entry = { ...item, from: link.name, session: this.session?.name || '', sessionId: this.session?.id || '', at: Date.now() };
+    const entry = { ...item, kind: 'link', from: link.name, session: this.session?.name || '', sessionId: this.session?.id || '', at: Date.now() };
     this.lastLink = entry;
     History.add({ kind: 'link', url: item.url, title: item.title, from: link.name, session: entry.session,
       sessionId: entry.sessionId, at: entry.at });
@@ -207,9 +208,20 @@ class Group {
       thumbnail: null, url: item.url }).catch(() => {});
   }
 
+  receivedText(link, item) {
+    const entry = { kind: 'text', text: item.text, from: link.name, session: this.session?.name || '',
+      sessionId: this.session?.id || '', at: Date.now() };
+    this.lastLink = entry;
+    History.add(entry);
+    this.message = `${link.name} sent you some text`;
+    this.update();
+    void api.notify({ id: item.id, sender: link.name, name: item.text.replace(/\s+/g, ' ').trim().slice(0, 150),
+      size: 0, thumbnail: null, text: true }).catch(() => {});
+  }
+
   received(link, saved, record) {
     this.saved = { ...saved, from: link.name, thumbnail: record.thumbnail, size: record.size, at: Date.now() };
-    History.add({ kind: 'file', name: saved.name, from: link.name, session: this.session?.name || '',
+    History.add({ kind: saved.isFolder ? 'folder' : 'file', name: saved.name, from: link.name, session: this.session?.name || '',
       sessionId: this.session?.id || '', at: this.saved.at });
   }
 

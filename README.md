@@ -18,6 +18,9 @@ Everyone in the group needs Fling on their own PC and must be on the same Wi-Fi 
 
 - **Several files at once.** Drop or pick up to 20 files together. They arrive as one offer with *Accept all*, and up to three transfers run at the same time per person while more wait their turn. You can send again while something is still sending.
 - **Links and tabs.** Drag a link, or the site icon beside a browser's address bar, onto someone or off the screen edge. Or use the link button on their card. Links arrive straight away with *Open* and *Copy*, and stay in *Received*.
+- **Folders.** Drop a whole folder. Fling zips it on the way out and unpacks it on the other side, so it arrives as a folder with *Open folder*.
+- **Text and screenshots.** The clipboard button on someone's card opens *Send*: paste a link, a note or some code, or send the image you just copied (a screenshot with Win+Shift+S, say). Notes arrive with *Copy* and stay in *Received* under *Links & text*.
+- **Updates by itself.** Fling checks GitHub for a new release when it starts and installs it when you click *Update*. It installs only zips signed with Fling's release key, and you can turn checking off in Settings.
 - **Named sessions and filters.** The host can name a session (say, "Physics lab"). *Received* remembers who sent each file and in which session, and filters by either. *Clear* empties the list in the app; your files stay in the save folder.
 - **Settings.** Swap the edge cards for a minimal orange line, turn off the edge preview while dragging, accept files automatically, or keep Fling in the system tray beside the clock instead of the taskbar. *Preview screen edges* in the app menu shows where the edges appear.
 - **Received library.** A *Received* tab lists everything in your save folder, with thumbnails, search and type filters. Open any file right inside the app: images, PDFs, video, audio, text and code, and CSV tables. There's no need to dig through Downloads.

@@ -81,7 +81,8 @@ function incoming(offer) {
   const total = records.reduce((sum, item) => sum + item.size, 0);
   $('incomingCard').hidden = !record;
   $('rxText').textContent = record ? `${record.name} · From ${link.name}` : 'Offers from your group appear here.';
-  const title = many ? `${records.length} files` : record?.name || '';
+  const label = (item) => item.folder ? item.name.replace(/\.zip$/i, '') : item.name;
+  const title = many ? `${records.length} items` : record ? label(record) + (record.folder ? ' (folder)' : '') : '';
   $('rxFilename').textContent = title;
   $('rxFilename').title = many ? records.map((item) => item.name).join('\n') : title;
   $('rxSender').textContent = record ? `From ${link.name} · ${readableSize(total)}${many
@@ -106,7 +107,7 @@ const ICONS = {
   send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5"/></svg>',
   left: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>',
   right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>',
-  link: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9"/></svg>'
+  link: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="10" height="13" rx="2"/><path d="M8 4V3h4v1M8 9h4M8 12h3"/></svg>'
 };
 
 // Where each groupmate sits, remembered by name so a group keeps its layout between sessions.
@@ -165,8 +166,8 @@ function personCard(link, side) {
     const share = document.createElement('button');
     share.className = 'icon-btn person-link';
     share.innerHTML = ICONS.link;
-    share.title = 'Send a link';
-    share.setAttribute('aria-label', `Send a link to ${link.name}`);
+    share.title = 'Send a link, text or screenshot';
+    share.setAttribute('aria-label', `Send a link, text or copied image to ${link.name}`);
     share.onclick = () => askLink(link);
     actions.append(send, share);
   }
@@ -299,29 +300,57 @@ function renderLink() {
   const show = item && item.at !== dismissedLink && Date.now() - item.at < 10 * 60_000;
   $('linkCard').hidden = !show;
   if (!show) return;
-  $('linkTitle').textContent = item.title || item.url;
-  $('linkTitle').title = item.title || item.url;
-  $('linkUrl').textContent = item.url;
+  const text = item.kind === 'text';
+  $('linkCard').dataset.kind = text ? 'text' : 'link';
+  $('linkTag').textContent = text ? 'Text' : 'Link';
+  $('linkTitle').textContent = text ? item.text.split('\n')[0].slice(0, 120) : item.title || item.url;
+  $('linkTitle').title = text ? item.text.slice(0, 600) : item.title || item.url;
+  $('linkUrl').textContent = text ? (item.text.length > 120 || item.text.includes('\n') ? `${item.text.length} characters` : '') : item.url;
   $('linkFrom').textContent = `from ${item.from}`;
+  $('linkOpen').hidden = text;
 }
 
+/** "Send…" from the clipboard: an image (like a screenshot), a link, or text. */
 function askLink(link) {
   run(async () => {
-    let guess = '';
-    try { guess = (await navigator.clipboard.readText()).trim(); } catch {}
-    $('linkDialogTitle').textContent = `Send a link to ${link.name}`;
-    $('linkInput').value = /^https?:\/\/\S+$/i.test(guess) && guess.length <= 4096 ? guess : '';
+    let copied = {};
+    try { copied = await api.readClipboard(); } catch {}
+    const text = (copied.text || '').trim();
+    $('linkDialogTitle').textContent = `Send to ${link.name}`;
+    $('linkInput').value = text.length <= 10000 ? text : '';
+    $('shareImage').hidden = !copied.image;
+    $('shareImageOn').checked = Boolean(copied.image);
+    if (copied.image) $('shareImagePreview').src = copied.image;
     $('linkDialog').dataset.recipient = link.id;
     $('linkDialog').returnValue = '';
+    syncShare();
     $('linkDialog').showModal();
-    $('linkInput').select();
+    if (!copied.image) $('linkInput').select();
   });
 }
+function syncShare() {
+  const image = !$('shareImage').hidden && $('shareImageOn').checked;
+  const text = $('linkInput').value.trim();
+  const url = /^https?:\/\/\S{3,}$/i.test(text) && text.length <= 4096;
+  $('linkSend').textContent = image ? 'Send image' : url ? 'Send link' : 'Send text';
+  $('linkSend').disabled = !image && !text;
+  $('linkInput').closest('.field').hidden = image;
+}
+$('shareImageOn').onchange = syncShare;
+$('linkInput').oninput = syncShare;
 $('linkDialog').onclose = () => {
   if ($('linkDialog').returnValue !== 'send') return;
-  const url = $('linkInput').value.trim();
-  if (!/^https?:\/\/[^\s]{3,}$/i.test(url) || url.length > 4096) return notify('Enter a web address that starts with https://');
-  run(() => group.offer({ recipient: $('linkDialog').dataset.recipient, files: [], link: { url, title: '' } }));
+  const recipient = $('linkDialog').dataset.recipient;
+  if (!$('shareImage').hidden && $('shareImageOn').checked) {
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
+    return run(async () => group.offer(await api.sendClipboardImage(recipient, `Screenshot ${stamp}.png`)));
+  }
+  const text = $('linkInput').value.trim();
+  if (!text) return;
+  if (/^https?:\/\/\S{3,}$/i.test(text) && text.length <= 4096) {
+    return run(() => group.offer({ recipient, files: [], link: { url: text, title: '' } }));
+  }
+  run(() => group.offer({ recipient, files: [], text }));
 };
 
 let undoTimer;
@@ -344,6 +373,8 @@ function renderSaved() {
   $('savedPath').textContent = saved.folder || '';
   $('savedFrom').textContent = saved.from ? `from ${saved.from}` : '';
   showThumbnail($('savedImage'), $('savedType'), saved);
+  if (saved.isFolder) { paintMark($('savedType'), saved.name, 'folder'); $('savedType').dataset.name = ''; }
+  $('savedPreview').textContent = saved.isFolder ? 'Open folder' : 'Preview';
   Library.fresh.add(saved.name);
   void Library.refresh().then(async () => {
     const file = Library.files.find((item) => item.name === saved.name);
@@ -533,8 +564,9 @@ $('cancelRx').onclick = () => run(() => {
 });
 $('linkOpen').onclick = () => run(() => group.lastLink && api.openLink(group.lastLink.url));
 $('linkCopy').onclick = () => run(async () => {
-  await navigator.clipboard.writeText(group.lastLink?.url || '');
-  notify('Link copied.');
+  const item = group.lastLink;
+  await navigator.clipboard.writeText(item?.kind === 'text' ? item.text : item?.url || '');
+  notify(item?.kind === 'text' ? 'Text copied.' : 'Link copied.');
 });
 $('linkDismiss').onclick = () => { dismissedLink = group.lastLink?.at || 0; update(); };
 $('openSettings').onclick = () => {
@@ -543,12 +575,71 @@ $('openSettings').onclick = () => {
   $('settingAutoAccept').checked = Settings.get('autoAccept');
   $('settingMinimalEdge').checked = Settings.get('minimalEdge');
   $('settingTray').checked = Settings.get('tray');
+  $('settingUpdates').checked = Settings.get('updates') !== false;
   $('settingsDialog').showModal();
 };
 $('settingEdgePreview').onchange = (event) => Settings.set('edgePreview', event.target.checked);
 $('settingMinimalEdge').onchange = (event) => Settings.set('minimalEdge', event.target.checked);
 $('settingAutoAccept').onchange = (event) => Settings.set('autoAccept', event.target.checked);
 $('settingTray').onchange = (event) => Settings.set('tray', event.target.checked);
+$('settingUpdates').onchange = (event) => {
+  Settings.set('updates', event.target.checked);
+  if (event.target.checked) void checkUpdate(false);
+};
+$('checkNow').onclick = () => void checkUpdate(true);
+$('updateLater').onclick = () => {
+  try { localStorage.setItem('flingSkipVersion', updateState.release?.version || ''); } catch {}
+  $('updateCard').hidden = true;
+};
+$('updateInstall').onclick = () => run(async () => {
+  const release = updateState.release;
+  if (!release) return;
+  if (!release.signed) return api.openUpdatePage();
+  $('updateInstall').disabled = true;
+  $('updateInstall').textContent = 'Updating…';
+  $('updateMeta').textContent = 'Downloading and checking the signature. Fling restarts by itself.';
+  try {
+    await api.installUpdate();
+  } catch (error) {
+    $('updateInstall').disabled = false;
+    $('updateInstall').textContent = 'Open download page';
+    $('updateMeta').textContent = String(error?.message || error);
+    updateState.release = { ...release, signed: false };
+  }
+});
+
+// Update checks. `updateState.allowed` is false in development builds and automated runs.
+const updateState = { allowed: false, release: null };
+function showUpdate(release, asked) {
+  updateState.release = release;
+  let skipped = '';
+  try { skipped = localStorage.getItem('flingSkipVersion') || ''; } catch {}
+  if (!release || (!asked && skipped === release.version)) return;
+  $('updateTitle').textContent = `Fling ${release.version} is ready`;
+  $('updateMeta').textContent = release.signed
+    ? 'Takes a few seconds. Your files and settings stay.'
+    : 'This release is installed from the download page.';
+  $('updateInstall').disabled = false;
+  $('updateInstall').textContent = release.signed ? 'Update' : 'Open download page';
+  $('updateCard').hidden = false;
+}
+async function checkUpdate(asked) {
+  if (!updateState.allowed) {
+    if (asked) notify('Updates are off in this copy of Fling.');
+    return;
+  }
+  if (asked) $('checkNow').textContent = 'Checking…';
+  try {
+    const release = await api.checkUpdate();
+    showUpdate(release, asked);
+    if (asked && !release) notify('Fling is up to date.', 'ok');
+    if (asked && release) $('settingsDialog').close();
+  } catch {
+    if (asked) notify('Couldn’t reach GitHub to check for updates.');
+  } finally {
+    $('checkNow').textContent = 'Check now';
+  }
+}
 $('previewEdges').onclick = () => { $('appMenu').open = false; run(() => api.previewEdges()); };
 $('downloads').onclick = () => run(() => api.reveal());
 $('showSaved').onclick = () => run(() => api.reveal(true));
@@ -650,5 +741,8 @@ api.config().then((config) => {
   update();
   void Library.refresh();
   Settings.sync();
+  $('versionLabel').textContent = `Fling ${config.version || ''}`.trim();
+  updateState.allowed = Boolean(config.updates);
+  if (updateState.allowed && Settings.get('updates') !== false) setTimeout(() => void checkUpdate(false), 4000);
 }).catch(() => {});
 update();

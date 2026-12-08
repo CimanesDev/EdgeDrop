@@ -666,3 +666,33 @@ body.minimal .edge-slot.hot .edge-line {
   opacity: 1; width: 8px;
   box-shadow: 0 0 14px rgb(255 100 20 / .8), 0 0 36px rgb(255 100 20 / .4);
 }
+
+/* ---------- Folders ---------- */
+.file-mark[data-kind="folder"] { --k: #b7710a; }
+.folder-card .card-media { background: linear-gradient(160deg, #fff7ec, var(--canvas) 70%); }
+
+/* ---------- Send dialog (links, text, screenshots) ---------- */
+.share-dialog textarea {
+  width: 100%; min-height: 96px; max-height: 240px; padding: 9px 11px; resize: vertical; border-radius: var(--r);
+  border: 1px solid var(--rule-2); font: 12.5px/1.5 var(--mono); color: var(--ink); background: var(--paper);
+}
+.share-dialog textarea:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgb(255 100 20 / .16); }
+.share-image { display: grid; gap: 8px; margin: 4px 0 8px; }
+.share-image img { max-width: 100%; max-height: 200px; justify-self: start; border-radius: 10px; border: 1px solid var(--rule); background: var(--canvas); }
+.share-pick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.share-pick input { width: 16px; height: 16px; accent-color: var(--orange-btn); }
+.text-card .card-media { place-items: stretch; }
+.text-card .card-snippet { position: absolute; inset: 0; margin: 0; }
+#linkCard[data-kind="text"] .file-mark { --k: #7a5a40; }
+
+/* ---------- Update card ---------- */
+.update-card {
+  margin: 0 12px 10px; padding: 12px 12px 10px; border-radius: 12px; display: grid; gap: 4px;
+  background: var(--paper); border: 1px solid var(--rule); box-shadow: inset 3px 0 0 var(--orange);
+}
+.update-title { font-weight: 650; font-size: 13px; color: var(--ink); }
+.update-meta { font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+.update-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.update-actions .primary { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.update-actions .primary:disabled { opacity: .7; cursor: progress; }
+.settings-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-3); }
