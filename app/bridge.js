@@ -13,6 +13,7 @@ if (window.__TAURI__) {
     config: () => call('config'),
     choose: (recipient) => call('choose', { recipient }),
     dropTo: (recipient) => call('drop_to', { recipient }),
+    lanFind: (code) => call('lan_find', { code }),
     edge: (value) => call('set_edge', { value }),
     async read() {
       const payload = new Uint8Array(await call('read_file'));

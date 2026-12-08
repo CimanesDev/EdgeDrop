@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fling: send files to the person next to you</title>
+  <meta name="description" content="Fling is a free Windows app for passing files around a group. Drag a file off the edge of your screen and it lands on your groupmate's. No account, no upload.">
+  <meta name="theme-color" content="#ff6414">
+  <meta property="og:title" content="Fling: send files to the person next to you">
+  <meta property="og:description" content="Drag a file off the edge of your screen. It lands on your groupmate's. Free for Windows.">
+  <meta property="og:image" content="assets/logo-512.png">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="assets/gsap.min.js"></script>
+  <script defer src="assets/MotionPathPlugin.min.js"></script>
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <span class="page-edge" data-side="left" aria-hidden="true"></span>
+  <span class="page-edge" data-side="right" aria-hidden="true"></span>
+
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="#top" translate="no"><img src="assets/logo.svg" alt="" width="28" height="28">Fling</a>
+      <nav aria-label="Sections">
+        <a href="#how">How it works</a>
+        <a href="#groups">Groups</a>
+        <a href="#safety">Safety</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn primary sm" href="#download">Download</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="micro">Free for Windows · <span class="version">v0.5.0</span></p>
+          <h1>Fling files to the person next to&nbsp;you.</h1>
+          <p class="lede">Drag a file off the edge of your screen. It lands on your groupmate’s, and they choose whether to keep it. No cables, no chat apps, no upload.</p>
+          <div class="cta">
+            <a class="btn primary lg download-link" href="https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+              Download for Windows
+            </a>
+            <a class="btn ghost lg" href="#how">See how it works</a>
+          </div>
+          <ul class="facts">
+            <li>Windows 10 &amp; 11</li>
+            <li>No account</li>
+            <li>Groups of up to 6</li>
+          </ul>
+        </div>
+
+        <figure class="mat" aria-label="Three laptops side by side. A file arcs from the middle one to its neighbours.">
+          <svg viewBox="0 0 640 300" id="heroArt" role="img" aria-hidden="true">
+            <g class="lap" id="lapLeft">
+              <rect class="lid" x="14" y="92" width="150" height="100" rx="9"/>
+              <rect class="screen" x="23" y="101" width="132" height="82" rx="3"/>
+              <path class="base" d="M2 200h174l-9 11H11z"/>
+              <circle class="face" cx="89" cy="132" r="14" fill="#c4410a"/><text x="89" y="137" class="initial">M</text>
+              <rect class="line" x="62" y="156" width="54" height="5" rx="2.5"/>
+            </g>
+            <g class="lap me" id="lapMe">
+              <rect class="lid" x="232" y="70" width="176" height="118" rx="10"/>
+              <rect class="screen" x="242" y="80" width="156" height="98" rx="3"/>
+              <path class="base" d="M218 196h204l-10 12H228z"/>
+              <circle class="face" cx="320" cy="116" r="16" fill="#e2560b"/><text x="320" y="122" class="initial">Y</text>
+              <rect class="line" x="286" y="144" width="68" height="6" rx="3"/>
+              <rect class="line soft" x="298" y="156" width="44" height="5" rx="2.5"/>
+            </g>
+            <g class="lap" id="lapRight">
+              <rect class="lid" x="476" y="92" width="150" height="100" rx="9"/>
+              <rect class="screen" x="485" y="101" width="132" height="82" rx="3"/>
+              <path class="base" d="M464 200h174l-9 11H473z"/>
+              <circle class="face" cx="551" cy="132" r="14" fill="#d98a2b"/><text x="551" y="137" class="initial">A</text>
+              <rect class="line" x="524" y="156" width="54" height="5" rx="2.5"/>
+            </g>
+            <rect class="glow" id="glowMeRight" x="404" y="88" width="5" height="82" rx="2.5"/>
+            <rect class="glow" id="glowMeLeft" x="231" y="88" width="5" height="82" rx="2.5"/>
+            <rect class="glow" id="glowRight" x="485" y="108" width="4" height="68" rx="2"/>
+            <rect class="glow" id="glowLeft" x="151" y="108" width="4" height="68" rx="2"/>
+            <path class="trail" id="trailRight" d="M392 112C440 30 510 30 551 128"/>
+            <path class="trail" id="trailLeft" d="M248 112C200 30 130 30 89 128"/>
+            <g class="paper" id="paper">
+              <rect x="-13" y="-16" width="26" height="32" rx="3.5"/>
+              <path d="M-7 -6h14M-7 0h14M-7 6h8"/>
+            </g>
+            <g class="landed" id="check">
+              <circle cx="0" cy="0" r="15"/>
+              <path d="M-7 0l5 5 9-10"/>
+            </g>
+          </svg>
+          <figcaption class="mat-caption"><span class="dot" aria-hidden="true"></span><span id="heroCaption">Sending to Alex, on your right</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="section" id="how">
+      <div class="wrap">
+        <p class="micro">How it works</p>
+        <h2>Three steps, then it stays out of the way.</h2>
+        <ol class="steps">
+          <li class="step reveal">
+            <div class="step-art">
+              <div class="digits" aria-hidden="true"><span>4</span><span>7</span><span>2</span><span class="gap">5</span><span>1</span><span>0</span><span>3</span><span>7</span></div>
+            </div>
+            <b class="step-n">1</b>
+            <h3>Start a session</h3>
+            <p>One person gets an 8-digit code and reads it out. Everyone else types it in. Fling finds the session on your Wi-Fi by itself.</p>
+          </li>
+          <li class="step reveal">
+            <div class="step-art">
+              <div class="code-strip" aria-hidden="true"><span>1C5F</span><span>6B09</span></div>
+            </div>
+            <b class="step-n">2</b>
+            <h3>Check one code</h3>
+            <p>Every screen shows the same group code. If they match, nobody is listening in. One click and you’re in.</p>
+          </li>
+          <li class="step reveal">
+            <div class="step-art"><img src="assets/shot-edge.png" alt="The Send to Noor card that appears at the screen edge while dragging" width="202" height="141" loading="lazy"></div>
+            <b class="step-n">3</b>
+            <h3>Drag off the edge</h3>
+            <p>Pull a file toward the side your groupmate sits on. A card slides out to catch it. Let go, and they’re asked to accept.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Desk -->
+    <section class="section desk-section" id="groups">
+      <div class="wrap split">
+        <div class="split-copy">
+          <p class="micro">Groups</p>
+          <h2>Your desk, the way you’re actually sitting.</h2>
+          <p>You’re in the middle. Groupmates sit on your left or right, wherever their screen really is, and Fling remembers. Drop a file on someone, or drag it off that edge of your screen.</p>
+          <ul class="ticks">
+            <li>Up to six people in one session</li>
+            <li>Late joiners use the same code, no need to start over</li>
+            <li>Several people on one side? The edge splits between them, top to bottom</li>
+          </ul>
+        </div>
+        <figure class="window reveal">
+          <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>Fling</span></div>
+          <img src="assets/shot-desk.png" alt="Fling's desk screen: Noor in the middle, Mia on the left and Alex on the right, a received image below" width="940" height="590" loading="lazy">
+        </figure>
+      </div>
+    </section>
+
+    <!-- Details -->
+    <section class="section">
+      <div class="wrap">
+        <p class="micro">The small things</p>
+        <h2>Built for passing things around a table.</h2>
+        <div class="details">
+          <article class="detail reveal">
+            <img src="assets/shot-notice.png" alt="A notification: File from Mia, class-project.png, with Accept and Decline" width="376" height="154" loading="lazy">
+            <h3>Nothing arrives uninvited</h3>
+            <p>Every file asks first, with a preview of images, even while Fling is minimized.</p>
+          </article>
+          <article class="detail reveal">
+            <img src="assets/shot-library.png" alt="The Received tab with a grid of received files" width="940" height="330" loading="lazy">
+            <h3>Open it right there</h3>
+            <p>Images, PDFs, video, audio, text and spreadsheets open inside Fling. No hunting through Downloads.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Safety -->
+    <section class="section safety" id="safety">
+      <div class="wrap split">
+        <div class="split-copy">
+          <p class="micro">Safety</p>
+          <h2>Your files never touch a server.</h2>
+        </div>
+        <dl class="facts-list">
+          <div><dt>Direct</dt><dd>Files go straight from one PC to the other over your own network, encrypted on the way.</dd></div>
+          <div><dt>Checked</dt><dd>The group code is built from every device’s encryption key. If anyone sat in the middle, the codes wouldn’t match.</dd></div>
+          <div><dt>Asked</dt><dd>Nothing is saved until the receiver accepts. Files never overwrite each other and never open on their own.</dd></div>
+          <div><dt>Contained</dt><dd>Programs and scripts are never launched from Fling. You only ever see them in Explorer.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section class="section" id="download">
+      <div class="wrap">
+        <div class="download-card reveal">
+          <div class="download-head">
+            <img src="assets/logo.svg" alt="" width="56" height="56">
+            <div>
+              <h2>Get Fling</h2>
+              <p class="muted">Windows 10 and 11, 64-bit · <span class="version">v0.5.0</span> · Free</p>
+            </div>
+            <a class="btn primary lg download-link" href="https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+              Download .zip
+            </a>
+          </div>
+          <ol class="install">
+            <li><b>1</b><div><h3>Extract the zip</h3><p>Anywhere you like, such as your Desktop. There’s nothing to install.</p></div></li>
+            <li><b>2</b><div><h3>Open Fling.exe</h3><p>Windows may say <q>Windows protected your PC</q> because Fling isn’t signed yet. Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p></div></li>
+            <li><b>3</b><div><h3>Allow it on private networks</h3><p>When you start a session, Windows Firewall asks once. Allow private networks so the others can find you.</p></div></li>
+          </ol>
+          <p class="muted small">Everyone needs Fling on their own PC, on the same Wi-Fi or wired network. <a href="https://github.com/CimanesDev/EdgeDrop/releases">All releases</a> · <a href="https://github.com/CimanesDev/EdgeDrop">Source code</a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="wrap faq-wrap">
+        <div>
+          <p class="micro">FAQ</p>
+          <h2>Questions</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Do we need to be on the same Wi-Fi?</summary>
+            <p>Yes. Fling finds your group on the local network, so everyone joins the same Wi-Fi or wired network. Some school, office and café networks stop devices from seeing each other. If Fling can’t find the session, try a phone hotspot, or type the address shown in the host’s sidebar under Connection settings.</p>
+          </details>
+          <details>
+            <summary>How big can a file be?</summary>
+            <p>Up to 100&nbsp;MB, one file at a time. Zip a folder to send several files at once.</p>
+          </details>
+          <details>
+            <summary>Does it work on Mac or phones?</summary>
+            <p>Not yet. Fling is Windows-only for now.</p>
+          </details>
+          <details>
+            <summary>Where do received files go?</summary>
+            <p>To <code>Downloads\Fling</code>. You can pick another folder from the sidebar, and every file is listed in the Received tab.</p>
+          </details>
+          <details>
+            <summary>Can I try it alone?</summary>
+            <p>Yes. Choose <strong>Try the one-PC demo</strong> on the start screen. It opens practice partners on your own PC so you can see a whole session.</p>
+          </details>
+          <details>
+            <summary>Is it really free?</summary>
+            <p>Yes, and the source code is on <a href="https://github.com/CimanesDev/EdgeDrop">GitHub</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <span class="brand small" translate="no"><img src="assets/logo.svg" alt="" width="20" height="20">Fling</span>
+      <span class="muted">Formerly EdgeDrop</span>
+      <a href="https://github.com/CimanesDev/EdgeDrop">GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

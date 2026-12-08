@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src ipc: http://ipc.localhost wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src ipc: http://ipc.localhost wss: ws:; base-uri 'none'; form-action 'none'">
   <title>Fling</title>
   <link rel="icon" href="assets/logo.svg">
   <link rel="stylesheet" href="style.css">
@@ -45,6 +45,7 @@
         <output id="roomCode" class="sr-only"></output>
         <div class="digits" id="roomDigits" aria-hidden="true"></div>
         <p class="side-note" id="roomHint">Works until you end the session. Up to 6 people.</p>
+        <p class="side-note" id="hostAddress" hidden></p>
         <button id="copyCode" class="secondary sm" aria-label="Copy invitation code"><span id="copyLabel">Copy code</span></button>
       </div>
       <p class="side-count" id="peopleCount" hidden></p>
@@ -130,9 +131,9 @@
         </div>
         <details class="settings">
           <summary>Connection settings</summary>
-          <label for="endpoint">Pairing service URL</label>
-          <input id="endpoint" name="endpoint" type="url" placeholder="wss://share.example.com/pair…" value="ws://127.0.0.1:8788/pair" spellcheck="false" autocomplete="off" translate="no">
-          <p class="hint">For separate devices, enter the same <code>wss://</code> address on each.</p>
+          <label for="endpoint">Pairing address</label>
+          <input id="endpoint" name="endpoint" type="url" placeholder="Automatic: this Wi-Fi network" value="" spellcheck="false" autocomplete="off" translate="no">
+          <p class="hint">Leave empty to pair with devices on the same Wi-Fi. If Fling can’t find the host, type the address shown in the host’s sidebar. For different networks, enter a <code>wss://</code> pairing service.</p>
         </details>
         <button id="demo" class="text-btn demo-btn">Try the one-PC demo</button>
       </div>
@@ -142,7 +143,7 @@
     <section id="pairing" class="pairing" hidden>
       <span class="spinner big" aria-hidden="true"></span>
       <h1 id="pairTitle">Connecting…</h1>
-      <p class="hint">Reaching the pairing service.</p>
+      <p class="hint" id="pairHint">Reaching the pairing service.</p>
       <button class="secondary" id="stopPairing">Cancel</button>
     </section>
 

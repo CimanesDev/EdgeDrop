@@ -4,6 +4,16 @@
 
 *Formerly EdgeDrop.* Fling is a Windows app for tossing files to up to five groupmates in one session. Pair with a code, check one group code together, then drag a file onto a groupmate, or off the edge of your screen toward them. It lands on theirs, and they choose whether to accept it.
 
+**[Download Fling for Windows](https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip)** · [Website](https://cimanesdev.github.io/EdgeDrop/) · [All releases](https://github.com/CimanesDev/EdgeDrop/releases)
+
+## Install
+
+1. Download `Fling-windows-x64.zip` and extract it anywhere, for example to your Desktop.
+2. Open `Fling.exe`. It is not code-signed yet, so Windows may show *Windows protected your PC*: choose **More info → Run anyway**.
+3. The first time someone starts a session, Windows Firewall asks whether Fling may use the network. Allow it on **private networks**, or other devices can't find the session.
+
+Everyone in the group needs Fling on their own PC and must be on the same Wi-Fi or wired network. Nothing to sign up for, and no server to set up.
+
 **What's new in Fling**
 
 - **Received library.** A *Received* tab lists everything in your save folder, with thumbnails, search and type filters. Open any file right inside the app: images, PDFs, video, audio, text and code, and CSV tables. There's no need to dig through Downloads.
@@ -11,7 +21,8 @@
 - **One group code.** Everyone in a session sees the same eight-character code and confirms it once. A new groupmate joining later changes the code, so the group checks it again with them.
 - **A desk, not a drop box.** You sit in the middle. Groupmates sit on your left or right, the side their screen is on, and Fling remembers where each person sits. Drag a file onto a person, or off that edge of your screen. Several people on one side split that edge between them, top to bottom.
 - **Invite codes that last.** The invite code works for the whole session, so people can join mid-way, up to six in total.
-- **A calmer layout that never scrolls.** A sidebar holds your group, which doubles as the *send to* picker, and your save folder. Every screen fits the window. The library pages through files instead of scrolling. An orange bar marks the edge of the window that faces your partner's screen.
+- **Pairs on your network by itself.** The host's Fling is the pairing service. Joiners type the 8-digit code and Fling finds the host on the local network. No hosted server or account is needed.
+- **A calmer layout that never scrolls.** Every screen fits the window, and the library pages through files instead of scrolling. An orange bar marks the side of each card that faces you once you can send to that person.
 - **Drag guidance.** As soon as you start dragging a file from Explorer or the desktop, skeleton targets peek out from each edge that has someone on it, and fill in as you get closer. It completes into the real drop target when the file reaches the edge.
 
 The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.ps1`, `.msi` and similar) are never opened from Fling, only shown in Explorer. Other files open in their default app only when you choose **Open in app**.
@@ -20,24 +31,27 @@ The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.p
 
 - A 64-bit Windows PC with Microsoft's WebView2 Runtime already installed. The packaged app launched and two local clients transferred a file in testing on Windows 10 Pro, build 19045. Fling uses the system runtime and runs as an unsigned portable app.
 - An app copy on each device. You can try the one-PC demo offline.
-- For separate devices, each must be able to reach the same secure pairing service. They can use different Wi-Fi networks. If the devices cannot reach each other directly, a configured TURN relay is required and both networks must allow it.
+- For separate devices on one network: the same Wi-Fi or wired network, with Fling allowed through Windows Firewall on private networks. Some school, office and public Wi-Fi blocks devices from reaching each other; a phone hotspot or home router works.
+- For devices on different networks: a secure pairing service that all of them can reach (see below). If the devices cannot reach each other directly, a configured TURN relay is required and both networks must allow it.
 - A writable Windows Downloads folder on a filesystem that supports hard links and NTFS alternate data streams. Incoming files are saved there with an internet zone marker.
 
 ## Try it on one PC
 
-1. Extract the Windows ZIP and launch `edgedrop.exe`.
+1. Extract the Windows ZIP and launch `Fling.exe`.
 2. Select **Try the one-PC demo**. In the first window, enter your name and select **Create code**. You can open another demo partner from the setup window before starting the session.
 3. Enter the eight-digit code in each demo partner window and select **Join session**. Check that every window shows the same group code, then choose **It matches** on each.
 4. Use the arrow on a card to seat each groupmate on your left or right. Drag a local file from Explorer onto their card, or to that screen edge. Release there or use **Send file…** on their card. Only that person gets the offer. They can choose **Accept** or **Decline** directly from the notification or in the app.
 5. In the receiving window, the *Just received* card previews the new file. **Preview** opens it in the built-in viewer, and **Show in folder** selects it in Explorer. The **Received** tab shows every file in the save folder. **Open folder** in the bottom bar opens the folder itself. **Change…** sets the folder for future transfers. The first demo partner starts with `Downloads\Fling Demo`. Additional demo partners use numbered folders, and the regular app starts with `Downloads\Fling`.
 
-The regular instance starts a loopback-only pairing server for this demo. The default pairing URL reaches only that PC. The window's **X** ends the session and quits Fling. Minimize it instead to keep the session going: incoming offers can still be accepted or declined while Fling is minimized.
+The regular instance runs the pairing service; demo partners connect to it on the same PC. The window's **X** ends the session and quits Fling. Minimize it instead to keep the session going: incoming offers can still be accepted or declined while Fling is minimized.
 
 On current builds, offers show a thumbnail for supported PNG, JPEG, and WebP files up to 4 MiB. Bigger images and other files show their name, type, and size. A thumbnail is a small copy shared with the chosen recipient before they decide. Fling decodes the source to make a separate JPEG thumbnail. It does not open the actual file on the receiver.
 
 ## Use it on separate devices
 
-Every device needs the app ZIP and access to the same secure pairing service. This project includes the service and a reverse-proxy configuration. It does not include a hosted endpoint.
+**Same network (the usual case).** Install Fling on every PC. One person chooses **Start a session**; everyone else chooses **Join a session** and types the 8-digit code. Leave **Connection settings** empty: Fling asks the local network which PC hosts that code. If it can't find the host (some networks block broadcasts), type the address shown in the host's sidebar, such as `192.168.1.23`, under **Connection settings** instead.
+
+**Different networks.** Every device needs access to the same secure pairing service. This project includes the service and a reverse-proxy configuration. It does not include a hosted endpoint.
 
 1. On a server with Docker Compose, point a DNS name you control at the server and make ports 80 and 443 reachable. Copy the source folder to the server.
 2. Copy `.env.example` to `.env` and set `EDGEDROP_DOMAIN`. Run `docker compose up -d --build`. Caddy handles HTTPS and forwards WebSocket connections at `/pair`. Check `https://YOUR_DOMAIN/health` for a response of `ok`.

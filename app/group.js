@@ -57,9 +57,12 @@ class Group {
   connect(endpoint, kind, name, code) {
     let url;
     try { url = new URL(endpoint); } catch { return this.status('idle', 'Enter a valid pairing service URL.'); }
-    if (!(url.protocol === 'wss:' || (url.protocol === 'ws:' && ['127.0.0.1', 'localhost'].includes(url.hostname))) ||
+    // Plain ws:// is only for this PC or a host on the local network (private addresses).
+    const nearby = ['127.0.0.1', 'localhost'].includes(url.hostname) ||
+      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}\.\d{1,3}(\.\d{1,3})?$/.test(url.hostname);
+    if (!(url.protocol === 'wss:' || (url.protocol === 'ws:' && nearby)) ||
         url.username || url.password || url.hash || url.search) {
-      return this.status('idle', 'Use a secure wss:// URL for a remote pairing service.');
+      return this.status('idle', 'Use a secure wss:// address, or a ws:// address on your local network.');
     }
     if (url.pathname === '/') url.pathname = '/pair';
     this.end();
