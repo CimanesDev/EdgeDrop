@@ -13,7 +13,7 @@ api.onNotice((offer) => {
   sending(false);
   el('noticeTitle').textContent = `File from ${offer.sender}`;
   el('noticeName').textContent = offer.name;
-  el('noticeMeta').textContent = readableSize(offer.size);
+  el('noticeMeta').textContent = `${readableSize(offer.size)} · wants to send you this`;
   el('noticeStatus').textContent = '';
   showThumbnail(el('noticeImage'), el('noticeType'), offer);
 });

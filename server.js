@@ -11,7 +11,6 @@ function createServer({ turnUrls = [], turnSecret, stunUrl = '', trustProxy = fa
   const maxMembers = 6;
   const attempts = new Map();
   const connections = new Map();
-  const ttl = 180_000;
   const server = http.createServer((req, res) => {
     res.writeHead(req.url === '/health' ? 200 : 404, { 'Content-Type': 'text/plain' });
     res.end(req.url === '/health' ? 'ok' : 'Not found');
@@ -101,7 +100,7 @@ function createServer({ turnUrls = [], turnSecret, stunUrl = '', trustProxy = fa
       }
       if (msg.kind !== 'create' && msg.kind !== 'join') return error(ws, 'Invalid pairing request.');
       if (ws.room) return error(ws, 'End the current session first.');
-      if (msg.version !== 2) return error(ws, 'Update EdgeDrop on both computers.');
+      if (msg.version !== 2) return error(ws, 'Update Fling on both computers.');
       if (!gate(ws.ip)) return error(ws, 'Too many pairing attempts. Try again in a minute.');
       const name = typeof msg.name === 'string' ? msg.name.trim() : '';
       if (!name || name.length > 32 || /[\p{C}]/u.test(name)) return error(ws, 'Enter a valid name.');
@@ -109,13 +108,13 @@ function createServer({ turnUrls = [], turnSecret, stunUrl = '', trustProxy = fa
       if (msg.kind === 'create') {
         let code;
         do { code = String(randomInt(10 ** 8)).padStart(8, '0'); } while (rooms.has(code));
-        ws.room = { host: ws, code, until: now + ttl, members: new Map([[ws.id, ws]]) };
+        ws.room = { host: ws, code, members: new Map([[ws.id, ws]]) };
         rooms.set(code, ws.room);
-        return send(ws, { kind: 'room', code, ttl, host: true });
+        return send(ws, { kind: 'room', code, host: true });
       }
       const room = typeof msg.code === 'string' && /^\d{8}$/.test(msg.code) && rooms.get(msg.code);
-      if (!room || room.until <= now || room.host.readyState !== WebSocket.OPEN) {
-        return error(ws, 'That code is invalid or expired.');
+      if (!room || room.host.readyState !== WebSocket.OPEN) {
+        return error(ws, 'That code is not an active session.');
       }
       if (room.members.size >= maxMembers) return error(ws, 'This session is full.');
       ws.room = room;
@@ -130,12 +129,6 @@ function createServer({ turnUrls = [], turnSecret, stunUrl = '', trustProxy = fa
 
   const heartbeat = setInterval(() => {
     const now = Date.now();
-    for (const [code, room] of rooms) {
-      if (room.until <= now) {
-        rooms.delete(code);
-        send(room.host, { kind: 'expired' });
-      }
-    }
     for (const [ip, entry] of attempts) if (entry.until < now) attempts.delete(ip);
     for (const ws of wss.clients) {
       if (!ws.alive) ws.terminate();

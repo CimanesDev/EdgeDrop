@@ -1,6 +1,6 @@
 {
   "identifier": "desktop",
   "description": "Allow local EdgeDrop windows to subscribe to native events.",
-  "windows": ["main", "edge", "notice"],
+  "windows": ["main", "edge-left", "edge-right", "notice"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

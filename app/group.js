@@ -12,7 +12,35 @@ class Group {
   get active() { return [...this.links.values()].filter((link) => link.state === 'ready'); }
   get selected() { return this.active.find((link) => link.id === this.target) || this.active[0]; }
   get checks() { return [...this.links.values()].filter((link) => link.state === 'verify'); }
-  get verifying() { return this.checks.find((link) => link.id === this.verifyId) || this.checks[0]; }
+  get joining() { return [...this.links.values()].filter((link) => link.state === 'connecting'); }
+  get unconfirmed() { return this.checks.filter((link) => !link.confirmed); }
+  get canConfirm() { return Boolean(this.verification) && !this.joining.length && this.unconfirmed.length > 0; }
+
+  // One code for the whole group: every device uses a single certificate on all of its links,
+  // so everyone hashes the same set of fingerprints. A tampered link changes the set for both ends.
+  async sync() {
+    const prints = new Set();
+    for (const link of this.links.values()) {
+      if ((link.state === 'verify' || link.state === 'ready') && link.remoteFp) {
+        prints.add(link.localFp);
+        prints.add(link.remoteFp);
+      }
+    }
+    const key = [...prints].sort().join('|');
+    if (key === this.codeKey) return;
+    this.codeKey = key;
+    if (prints.size < 2) { this.verification = ''; return this.update(); }
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+    if (this.codeKey !== key) return;
+    this.verification = Array.from(hash.slice(0, 4), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+    this.update();
+  }
+
+  confirm() {
+    if (!this.canConfirm) return false;
+    for (const link of this.unconfirmed) link.confirm();
+    return true;
+  }
   get sending() { return [...this.links.values()].find((link) => link.tx); }
   get queued() { return this.active.filter((link) => link.rx?.phase === 'offered'); }
   get incoming() {
@@ -37,6 +65,8 @@ class Group {
     this.end();
     this.side = kind === 'create' ? 'right' : 'left';
     this.status('connecting', 'Connecting to pairing service…');
+    this.certificate = RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+    this.certificate.catch(() => {});
     const ws = this.ws = new WebSocket(url);
     this.connectTimer = setTimeout(() => this.end('Could not reach the pairing service.'), 15_000);
     ws.onopen = () => ws.send(JSON.stringify({ version: 2, kind, name, code }));
@@ -56,24 +86,22 @@ class Group {
     if (msg.kind === 'room') {
       clearTimeout(this.connectTimer);
       this.code = msg.host ? msg.code : '';
-      this.inviteEnds = this.code ? Date.now() + msg.ttl : 0;
-      clearTimeout(this.inviteTimer);
-      if (this.code) this.inviteTimer = setTimeout(() => { this.code = ''; this.inviteEnds = 0; this.update(); }, msg.ttl);
       return this.status('room');
     }
-    if (msg.kind === 'expired') { this.code = ''; this.inviteEnds = 0; return this.update(); }
     if (msg.kind === 'left') {
       const link = this.links.get(msg.id);
       if (!link) return;
       link.end();
       this.links.delete(msg.id);
       this.message = `${link.name} left the session.`;
-      return this.update();
+      this.update();
+      return void this.sync();
     }
     if (msg.kind === 'paired' && !this.links.has(msg.id)) {
       const link = new Peer(() => {
         if (link.message) { this.message = link.message; link.message = ''; }
         this.update();
+        void this.sync();
       }, this);
       link.id = msg.id;
       link.name = msg.name;
@@ -122,13 +150,12 @@ class Group {
 
   end(message = '') {
     clearTimeout(this.connectTimer);
-    clearTimeout(this.inviteTimer);
     const ws = this.ws;
     this.ws = null;
     if (ws && ws.readyState <= WebSocket.OPEN) ws.close();
     for (const link of this.links.values()) link.end();
     this.links.clear();
-    this.code = this.target = this.offerId = this.verifyId = '';
+    this.code = this.target = this.offerId = this.verification = this.codeKey = '';
     this.status('idle', message);
   }
 }

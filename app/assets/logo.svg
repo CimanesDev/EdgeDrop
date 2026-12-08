@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="fl-bg" x1="8" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF9A4D"/>
+      <stop offset=".55" stop-color="#FF6A1A"/>
+      <stop offset="1" stop-color="#E8480A"/>
+    </linearGradient>
+    <linearGradient id="fl-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFF1E6"/>
+    </linearGradient>
+    <clipPath id="fl-clip"><rect width="64" height="64" rx="17"/></clipPath>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#fl-bg)"/>
+  <path clip-path="url(#fl-clip)" d="M0 0h44C28 6 14 24 9 64H0z" fill="#fff" opacity=".1"/>
+  <path d="M51 9v46" stroke="#fff" stroke-opacity=".38" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M12.5 49.5C16 32 27 21.5 39.5 20.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-dasharray=".1 7.2"/>
+  <g transform="rotate(16 47 25)">
+    <path d="M38 13.5h10.5l6 6V35a2.5 2.5 0 0 1-2.5 2.5H38a2.5 2.5 0 0 1-2.5-2.5V16a2.5 2.5 0 0 1 2.5-2.5z" fill="url(#fl-card)"/>
+    <path d="M48.5 13.5v4a2 2 0 0 0 2 2h4" fill="#FFC9A3"/>
+    <path d="M39.5 26h10M39.5 30.5h7" stroke="#FF7A2A" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+  <circle cx="12.5" cy="49.5" r="3.4" fill="#fff"/>
+</svg>
