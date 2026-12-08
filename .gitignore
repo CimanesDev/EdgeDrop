@@ -1,0 +1,5 @@
+node_modules/
+.env
+test/desktop-run-*/
+native/target/
+native/gen/

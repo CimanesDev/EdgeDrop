@@ -1,0 +1,13 @@
+{$EDGEDROP_DOMAIN} {
+	handle /pair {
+		reverse_proxy pairing:8787 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	handle /health {
+		reverse_proxy pairing:8787
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

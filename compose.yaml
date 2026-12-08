@@ -1,0 +1,22 @@
+services:
+  pairing:
+    build: .
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+      STUN_URL: "${STUN_URL:-}"
+      TURN_URLS: "${TURN_URLS:-}"
+      TURN_SECRET: "${TURN_SECRET:-}"
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      EDGEDROP_DOMAIN: "${EDGEDROP_DOMAIN:?Set EDGEDROP_DOMAIN in .env}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  certificates:

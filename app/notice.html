@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src ipc: http://ipc.localhost; base-uri 'none'">
+  <title>EdgeDrop file offer</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bridge.js"></script>
+  <script defer src="file-view.js"></script>
+  <script defer src="notice.js"></script>
+</head>
+<body class="notice">
+  <article class="action-toast">
+    <div class="toast-head">
+      <p id="noticeTitle">Incoming file</p>
+      <button id="dismiss" aria-label="Dismiss notification">×</button>
+    </div>
+    <div class="toast-file">
+      <img id="noticeImage" alt="Image preview" hidden>
+      <span id="noticeType" class="file-mark" aria-hidden="true"></span>
+      <div><strong id="noticeName"></strong><p id="noticeMeta"></p></div>
+    </div>
+    <div class="toast-actions">
+      <button id="review" class="quiet">Open EdgeDrop</button>
+      <button id="declineNotice">Decline</button>
+      <button id="acceptNotice" class="primary">Accept &amp; save</button>
+    </div>
+    <p id="noticeStatus" class="sr-only" role="status"></p>
+  </article>
+</body>
+</html>

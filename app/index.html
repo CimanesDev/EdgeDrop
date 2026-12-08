@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src ipc: http://ipc.localhost wss: ws://127.0.0.1:* ws://localhost:*; base-uri 'none'; form-action 'none'">
+  <title>EdgeDrop</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bridge.js"></script>
+  <script defer src="peer.js"></script>
+  <script defer src="group.js"></script>
+  <script defer src="file-view.js"></script>
+  <script defer src="ui.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">⇄</span><span>EdgeDrop</span></div>
+    <div class="window-tools"><span id="status" class="status">Local demo</span>
+      <details class="app-menu" id="appMenu"><summary aria-label="App menu">⋯</summary>
+        <button id="quit">Quit EdgeDrop</button>
+      </details></div>
+  </header>
+
+  <section id="setup">
+    <div class="setup-layout">
+      <div class="setup-story">
+        <h1>Send a file<br>across screens.</h1>
+        <p>Pair your laptops. Drag a file to the edge facing your partner.</p>
+        <div class="desk-diagram" aria-hidden="true">
+          <span class="laptop laptop-first"><i></i></span>
+          <span class="flight">→</span>
+          <span class="laptop laptop-second"><i></i></span>
+        </div>
+      </div>
+      <div class="setup-panel">
+        <h2>Pair your laptops</h2>
+        <div class="mode-picker" role="group" aria-label="How to pair">
+          <button id="modeCreate" aria-pressed="true">Start a session</button>
+          <button id="modeJoin" aria-pressed="false">Join with a code</button>
+        </div>
+        <label for="name">Your display name</label>
+        <input id="name" maxlength="32" placeholder="e.g. Mia" autocomplete="off">
+        <div class="setup-actions">
+          <button id="host" class="primary">Create code <span aria-hidden="true">→</span></button>
+          <div class="join" id="joinFields" hidden><label for="code">Session code</label><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit code"><button class="primary" id="join">Join session <span aria-hidden="true">→</span></button></div>
+        </div>
+        <details>
+          <summary>Connection settings</summary>
+          <label for="endpoint">Service URL</label>
+          <input id="endpoint" placeholder="wss://share.example.com/pair" value="ws://127.0.0.1:8788/pair" spellcheck="false">
+          <p class="small">On two laptops, enter the same secure service URL on both.</p>
+        </details>
+      </div>
+    </div>
+    <button id="demo" class="quiet">Try the one-PC demo ↗</button>
+  </section>
+
+  <section id="pairing" hidden>
+    <h1 id="pairTitle">Pairing laptops</h1>
+    <div class="panel pairing-panel">
+      <button class="quiet" id="stopPairing">Cancel pairing</button>
+    </div>
+  </section>
+
+  <section id="connected" hidden>
+    <div class="session-head">
+      <div><h1>Group session</h1><p id="partner" class="small"></p></div>
+      <button id="disconnect">End session</button>
+    </div>
+    <div id="showCode" class="session-invite" hidden>
+      <div><h2>Invite groupmates</h2><p id="roomHint" class="small"></p></div>
+      <div class="invite-code"><output id="roomCode"></output><button id="copyCode" aria-label="Copy invitation code">Copy code</button></div>
+    </div>
+    <div id="verify" class="verify-card" hidden>
+      <div class="verify-person">
+        <span id="verifyAvatar" class="person-icon" aria-hidden="true"></span>
+        <div><h2>Check it’s <span id="verifyName"></span></h2>
+          <p class="small">Compare this code with the one on their screen.</p>
+          <select id="verifySelect" aria-label="Groupmate to verify" hidden></select>
+        </div>
+      </div>
+      <output id="verifyCode" class="code-pair" aria-label="Verification code"><span id="verifyFirst"></span><span id="verifyLast"></span></output>
+      <div class="verify-actions"><button id="rejectCode" class="quiet">Codes differ</button><button class="primary" id="confirm">Match and connect</button></div>
+    </div>
+    <section id="sharing" hidden>
+    <div class="panel positions">
+      <div class="recipient-control"><label for="recipient">Send to</label><select id="recipient"></select></div>
+      <div class="segmented" aria-label="Partner position">
+        <button id="left" aria-pressed="false">← Left</button><button id="right" aria-pressed="true">Right →</button>
+      </div>
+    </div>
+    <div id="dropArea" aria-label="File drop area">
+      <div class="handoff" id="handoff" aria-hidden="true"><span class="screen-shape"><i></i></span><span class="handoff-arrow">→</span><span class="screen-shape to"><i></i></span></div>
+      <h2 id="dropTitle">Send a file</h2>
+      <p id="dropHint" class="small"></p>
+      <button id="choose" class="primary">Choose file</button>
+    </div>
+    <div class="transfers">
+      <article class="panel transfer">
+        <h2>Outgoing</h2>
+        <p id="txText" class="transfer-text small">No file to send yet.</p>
+        <progress id="txProgress" max="100" aria-label="Outgoing transfer" hidden></progress>
+        <button id="cancelTx" hidden>Cancel transfer</button>
+      </article>
+      <article class="panel transfer" id="incomingCard">
+        <h2>Incoming <span id="queuedCount" class="small"></span></h2>
+        <label id="offerLabel" for="incomingOffer" class="sr-only" hidden>Choose an incoming offer</label>
+        <select id="incomingOffer" hidden></select>
+        <p id="rxText" class="transfer-text small">No incoming files.</p>
+        <div class="file-preview" id="rxPreview" hidden>
+          <img id="rxImage" alt="Image preview" hidden><span id="rxType" class="file-mark" aria-hidden="true"></span>
+          <div class="file-preview-copy"><strong id="rxFilename"></strong><p id="rxSender" class="small"></p></div>
+        </div>
+        <progress id="rxProgress" max="100" aria-label="Incoming transfer" hidden></progress>
+        <div class="actions">
+          <button id="accept" class="primary" hidden>Accept &amp; save</button>
+          <button id="cancelRx" hidden>Decline</button>
+        </div>
+      </article>
+    </div>
+    </section>
+  </section>
+  <section class="saved-card" id="savedCard" hidden>
+    <div><h2 id="savedName"></h2><p class="folder-path" id="savedPath"></p></div>
+    <button id="showSaved">Show in folder</button>
+  </section>
+  <section class="folder-card">
+    <div><h2>Save received files to</h2><p class="folder-path" id="folderPath">Loading folder…</p></div>
+    <div class="folder-actions"><button id="downloads">Open folder</button><button id="changeFolder">Change…</button></div>
+  </section>
+  <footer>
+    <p id="feedback" role="status" aria-live="polite"></p>
+  </footer>
+</main>
+</body>
+</html>
