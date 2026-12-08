@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Fling stats</title>
+  <link rel="icon" href="assets/logo.svg">
+  <style>
+    :root {
+      --paper: #fff; --canvas: #faf7f4; --ink: #1d1611; --ink-2: #5f544b; --ink-3: #958a80;
+      --rule: #ece5de; --orange: #ff6414; --orange-ink: #c84706;
+      --display: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+      --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 36px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font: 600 20px/1 var(--display); color: inherit; text-decoration: none; }
+    h1 { font: 600 34px/1.05 var(--display); letter-spacing: -.02em; margin: 0 0 6px; }
+    .lede { color: var(--ink-2); margin: 0 0 28px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 28px; }
+    .tile { background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; padding: 16px 18px; }
+    .tile small { display: block; color: var(--ink-3); font-size: 12.5px; margin-bottom: 6px; }
+    .tile b { font: 600 32px/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .tile.hot b { color: var(--orange-ink); }
+    table { width: 100%; border-collapse: collapse; background: var(--paper); border: 1px solid var(--rule); border-radius: 14px; overflow: hidden; }
+    th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+    th { font-size: 12.5px; font-weight: 600; color: var(--ink-3); background: var(--canvas); }
+    tr:last-child td { border-bottom: 0; }
+    td.num, th.num { text-align: right; }
+    td .bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--orange); min-width: 2px; }
+    .links { margin-top: 28px; display: grid; gap: 8px; color: var(--ink-2); font-size: 14px; }
+    .links a { color: var(--orange-ink); }
+    .status { color: var(--ink-3); font-size: 14px; }
+    code { font: 13px var(--mono); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="24" height="24">Fling</a>
+    <a href="./" class="status">Back to the site</a>
+  </header>
+  <h1>Downloads</h1>
+  <p class="lede">Counted by GitHub each time someone downloads a release zip. Updates installed from inside Fling count too.</p>
+  <div class="tiles">
+    <div class="tile hot"><small>All downloads</small><b id="total">–</b></div>
+    <div class="tile"><small>Latest release</small><b id="latest">–</b></div>
+    <div class="tile"><small>Releases</small><b id="count">–</b></div>
+  </div>
+  <table>
+    <thead><tr><th>Release</th><th>Published</th><th class="num">Downloads</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="3" class="status">Loading from GitHub…</td></tr></tbody>
+  </table>
+  <div class="links">
+    <span>Website visits and download-button clicks: <a href="https://flingapp.goatcounter.com/" rel="noopener">GoatCounter dashboard</a></span>
+    <span>Repository views and clones (last 14 days): <a href="https://github.com/CimanesDev/Fling/graphs/traffic" rel="noopener">GitHub traffic</a></span>
+  </div>
+</main>
+<script>
+  const number = (n) => n.toLocaleString('en-US');
+  const cell = (text, className) => { const td = document.createElement('td'); td.textContent = text; if (className) td.className = className; return td; };
+  fetch('https://api.github.com/repos/CimanesDev/Fling/releases?per_page=100')
+    .then((response) => { if (!response.ok) throw Error(response.status); return response.json(); })
+    .then((releases) => {
+      const rows = releases.filter((r) => !r.draft).map((r) => ({
+        tag: r.tag_name,
+        date: new Date(r.published_at),
+        downloads: r.assets.filter((a) => a.name.endsWith('.zip')).reduce((sum, a) => sum + a.download_count, 0)
+      }));
+      const top = Math.max(1, ...rows.map((r) => r.downloads));
+      document.getElementById('total').textContent = number(rows.reduce((sum, r) => sum + r.downloads, 0));
+      document.getElementById('latest').textContent = rows[0] ? number(rows[0].downloads) : '0';
+      document.getElementById('count').textContent = number(rows.length);
+      const body = document.getElementById('rows');
+      body.replaceChildren(...rows.map((r) => {
+        const tr = document.createElement('tr');
+        const name = cell(r.tag);
+        const bar = document.createElement('span');
+        bar.className = 'bar';
+        bar.style.width = `${(r.downloads / top) * 100}%`;
+        name.append(bar);
+        tr.append(name, cell(r.date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })), cell(number(r.downloads), 'num'));
+        return tr;
+      }));
+    })
+    .catch(() => {
+      document.getElementById('rows').innerHTML = '<tr><td colspan="3" class="status">Couldn’t reach GitHub. Try again in a minute.</td></tr>';
+    });
+</script>
+</body>
+</html>
