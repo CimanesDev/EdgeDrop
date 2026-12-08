@@ -60,7 +60,7 @@
         <h1 class="hero-title"><span class="fling-word">Fling</span> files to the person <span class="nowrap">next to you<span class="edge-mark" aria-hidden="true"></span></span></h1>
         <p class="hero-sub">Drag a file off the edge of your screen. It lands on your groupmate’s, and they choose whether to keep it.</p>
         <div class="hero-cta">
-          <a class="btn primary download-link" href="https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip">
+          <a class="btn primary download-link" href="https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>Download for Windows
           </a>
           <a class="btn ghost" href="#how">How it works</a>
@@ -103,20 +103,19 @@
       </div>
     </section>
 
-    <!-- ============ HOW IT WORKS (pinned story) ============ -->
-    <section class="story" id="how">
-      <div class="story-pin">
-        <div class="story-copy">
-          <p class="eyebrow">How it works</p>
-          <h2 class="split">Three steps, then it gets out of your way.</h2>
-          <ol class="story-steps">
-            <li class="s-step is-on"><span class="s-num">01</span><div><h3>Start a session</h3><p>One person gets an 8-digit code and reads it out. Everyone else types it in, and Fling finds the session on your Wi-Fi.</p></div></li>
-            <li class="s-step"><span class="s-num">02</span><div><h3>Check one code</h3><p>Every screen shows the same group code. If they match, nobody’s listening in. One click and you’re in.</p></div></li>
-            <li class="s-step"><span class="s-num">03</span><div><h3>Fling it off the edge</h3><p>Drag a file toward the side your groupmate sits on. A card slides out to catch it. They choose to accept.</p></div></li>
-          </ol>
-          <div class="story-bar" aria-hidden="true"><span></span></div>
-        </div>
-        <div class="story-stage" aria-hidden="true">
+    <!-- ============ HOW IT WORKS ============ -->
+    <section class="how" id="how">
+      <div class="how-head">
+        <p class="eyebrow">How it works</p>
+        <h2 class="split">Three steps, then it gets out of your way.</h2>
+      </div>
+      <div class="how-body">
+        <ol class="how-steps" role="tablist" aria-label="How Fling works">
+          <li><button class="h-step is-on" role="tab" aria-selected="true" data-step="0"><span class="s-num">01</span><span class="h-text"><strong>Start a session</strong><span>One person gets an 8-digit code and reads it out. Everyone else types it in, and Fling finds the session on your Wi-Fi.</span></span><span class="h-timer" aria-hidden="true"></span></button></li>
+          <li><button class="h-step" role="tab" aria-selected="false" data-step="1"><span class="s-num">02</span><span class="h-text"><strong>Check one code</strong><span>Every screen shows the same group code. If they match, nobody’s listening in. One click and you’re in.</span></span><span class="h-timer" aria-hidden="true"></span></button></li>
+          <li><button class="h-step" role="tab" aria-selected="false" data-step="2"><span class="s-num">03</span><span class="h-text"><strong>Fling it off the edge</strong><span>Drag a file toward the side your groupmate sits on. A card slides out to catch it. They choose to accept.</span></span><span class="h-timer" aria-hidden="true"></span></button></li>
+        </ol>
+        <div class="how-stage" aria-hidden="true">
           <div class="laptop">
             <div class="lt-screen">
               <div class="scene scene-1">
@@ -208,7 +207,7 @@
       <div class="get-inner">
         <h2 class="get-title">Get Fling.</h2>
         <div class="get-side">
-          <a class="btn white lg download-link" href="https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip">
+          <a class="btn white lg download-link" href="https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10M5.5 8.5L10 13l4.5-4.5M4 16.5h12"/></svg>Download .zip
           </a>
           <p class="get-meta">Windows 10 &amp; 11 · 64-bit · <span class="version">v0.5.0</span> · Free</p>
@@ -218,7 +217,7 @@
           <li><b>2</b><h3>Open Fling.exe</h3><p>If Windows says it protected your PC, choose <strong>More info → Run anyway</strong>. Fling isn’t code-signed yet.</p></li>
           <li><b>3</b><h3>Allow private networks</h3><p>Windows Firewall asks once, so the others can find you.</p></li>
         </ol>
-        <p class="get-foot">Everyone needs Fling on their own PC, on the same Wi-Fi or wired network. <a href="https://github.com/CimanesDev/EdgeDrop/releases">All releases</a> · <a href="https://github.com/CimanesDev/EdgeDrop">Source code</a></p>
+        <p class="get-foot">Everyone needs Fling on their own PC, on the same Wi-Fi or wired network. <a href="https://github.com/CimanesDev/Fling/releases">All releases</a> · <a href="https://github.com/CimanesDev/Fling">Source code</a></p>
       </div>
     </section>
 
@@ -231,7 +230,7 @@
         <details><summary>Does it work on Mac or phones?</summary><p>Not yet. Fling is Windows-only for now.</p></details>
         <details><summary>Where do received files go?</summary><p>To <code>Downloads\Fling</code>. You can pick another folder, and every file is listed in the Received tab.</p></details>
         <details><summary>Can I try it alone?</summary><p>Yes. Choose <strong>Try the one-PC demo</strong> on the start screen to open practice partners on your own PC.</p></details>
-        <details><summary>Is it really free?</summary><p>Yes, and the source code is on <a href="https://github.com/CimanesDev/EdgeDrop">GitHub</a>.</p></details>
+        <details><summary>Is it really free?</summary><p>Yes, and the source code is on <a href="https://github.com/CimanesDev/Fling">GitHub</a>.</p></details>
       </div>
     </section>
   </main>
@@ -241,7 +240,7 @@
     <div class="foot-row">
       <span class="brand small" translate="no"><img src="assets/logo.svg" alt="" width="20" height="20">Fling</span>
       <span>Made by CimanesDev</span>
-      <a href="https://github.com/CimanesDev/EdgeDrop">GitHub</a>
+      <a href="https://github.com/CimanesDev/Fling">GitHub</a>
     </div>
   </footer>
 </body>

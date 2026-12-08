@@ -4,7 +4,7 @@
 
 *By CimanesDev.* Fling is a Windows app for tossing files to up to five groupmates in one session. Pair with a code, check one group code together, then drag a file onto a groupmate, or off the edge of your screen toward them. It lands on theirs, and they choose whether to accept it.
 
-**[Download Fling for Windows](https://github.com/CimanesDev/EdgeDrop/releases/latest/download/Fling-windows-x64.zip)** · [Website](https://cimanesdev.github.io/EdgeDrop/) · [All releases](https://github.com/CimanesDev/EdgeDrop/releases)
+**[Download Fling for Windows](https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip)** · [Website](https://cimanesdev.github.io/Fling/) · [All releases](https://github.com/CimanesDev/Fling/releases)
 
 ## Install
 

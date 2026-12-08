@@ -68,5 +68,5 @@ jobs:
             2. When you start a session, allow Fling through Windows Firewall on **private networks**.
             3. Everyone installs Fling on their own PC and joins the same Wi-Fi. One person starts a session; the others type the 8-digit code.
 
-            Website: https://cimanesdev.github.io/EdgeDrop/
+            Website: https://cimanesdev.github.io/Fling/
           generate_release_notes: true
