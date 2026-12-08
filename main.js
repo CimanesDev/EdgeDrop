@@ -13,6 +13,10 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const clamp = gsap.utils.clamp;
 
+  /* ---------------- Settings demo: minimal edge toggle ---------------- */
+  const tuneMinimal = $('#tuneMinimal');
+  if (tuneMinimal) tuneMinimal.addEventListener('change', () => { $('#tuneScreen').dataset.minimal = String(tuneMinimal.checked); });
+
   /* ---------------- Latest version label ---------------- */
   fetch('https://api.github.com/repos/CimanesDev/Fling/releases/latest')
     .then((r) => (r.ok ? r.json() : null))
@@ -369,6 +373,8 @@
   });
   gsap.from('.seat .person', { scale: 0.85, opacity: 0, y: 20, duration: 0.7, ease: 'back.out(1.8)', stagger: 0.1, scrollTrigger: { trigger: mat, start: 'top 75%', once: true } });
   gsap.from('.you-lap', { y: 40, opacity: 0, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: mat, start: 'top 75%', once: true } });
+  gsap.from('.extras-list li', { y: 26, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.1, scrollTrigger: { trigger: '.extras-list', start: 'top 88%', once: true } });
+  gsap.from('.tune', { y: 50, opacity: 0, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: '.tune', start: 'top 88%', once: true } });
   gsap.from('.desk-notes li', { y: 26, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.1, scrollTrigger: { trigger: '.desk-notes', start: 'top 92%', once: true } });
 
   /* ---------------- Safety: the statement lights up word by word ---------------- */
