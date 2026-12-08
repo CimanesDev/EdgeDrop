@@ -233,6 +233,19 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       assert.equal(JSON.parse(await fs.readFile(path.join(root, 'profiles', 'demo-2', 'edgedrop-save-folder.json'), 'utf8')), savedFolder);
     }
     assert.equal(await edge.locator('.edge-card').evaluate((element) => getComputedStyle(element).opacity), '0');
+    // Links arrive at once, show a card, and join the Received list with who sent them.
+    await mia.page.evaluate(() => {
+      const noorId = document.querySelector('.person[data-name="Noor"]').dataset.person;
+      group.offer({ recipient: noorId, files: [], link: { url: 'https://example.com/notes', title: 'Class notes' } });
+    });
+    await noor.page.locator('#linkCard').waitFor();
+    assert.equal(await noor.page.locator('#linkTitle').textContent(), 'Class notes');
+    await notice.getByText('Link from Mia', { exact: true }).waitFor();
+    await notice.locator('#dismiss').click();
+    await noor.page.locator('#tabLibrary').click();
+    await noor.page.locator('.link-card', { hasText: 'Class notes' }).waitFor();
+    assert.equal(await noor.page.locator('.file-card:not(.link-card) .card-from').first().textContent(), 'From Mia');
+    await noor.page.locator('#tabShare').click();
     if (qa) {
       await powershell('native-window.ps1', String(noor.pid), 'Minimized');
       await powershell('native-window.ps1', String(noor.pid), 'Restore');
@@ -241,7 +254,7 @@ test('three desktops verify, preview an offer, accept while minimized, reveal an
       await sendToNoor.click();
       await noor.page.locator('#accept').waitFor();
       await notice.locator('#declineNotice').click();
-      await mia.page.getByText('Noor declined or cancelled the file.', {exact:true}).waitFor();
+      await mia.page.getByText('Noor declined or cancelled class-project.png.', {exact:true}).waitFor();
       assert.deepEqual(await fs.readdir(savedFolder), ['class-project.png']);
     }
     if (process.env.EDGEDROP_CONNECTED_SCREENSHOT) {

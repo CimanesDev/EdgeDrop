@@ -81,9 +81,29 @@ edgeApi.onApproach(({ progress, y }) => {
 });
 edgeApi.onDrag((active) => { if (!active) reset(); });
 // The file is over this window itself: the nearest skeleton completes into the real target.
-edgeApi.onDragPosition(({ y, name }) => {
+edgeApi.onDragPosition(({ y, name, kind }) => {
   if (name) fileName = name;
+  if (kind) {
+    for (const note of document.querySelectorAll('.edge-release')) {
+      note.textContent = kind === 'link' ? 'Let go to send this link.' : 'Let go to send. They’ll be asked to accept.';
+    }
+  }
   document.body.style.setProperty('--p', '1');
   document.body.classList.add('show');
   point(y, true);
+});
+
+// "Preview screen edges": show where the edge appears, even before anyone has joined.
+let saved = null;
+edgeApi.onPreview?.((on) => {
+  if (on) {
+    if (!people.length) { saved = people; people = [{ id: 'preview', name: 'Fling' }]; build(); }
+    fileName = 'Fling’s edge appears here';
+    document.body.style.setProperty('--p', '1');
+    document.body.classList.add('show');
+    point(innerHeight / 2, true);
+  } else {
+    if (saved) { people = saved; saved = null; build(); }
+    reset();
+  }
 });

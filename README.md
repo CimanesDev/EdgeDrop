@@ -16,6 +16,10 @@ Everyone in the group needs Fling on their own PC and must be on the same Wi-Fi 
 
 **What's new in Fling**
 
+- **Several files at once.** Drop or pick up to 20 files together. They arrive as one offer with *Accept all*, and up to three transfers run at the same time per person while more wait their turn. You can send again while something is still sending.
+- **Links and tabs.** Drag a link, or the site icon beside a browser's address bar, onto someone or off the screen edge. Or use the link button on their card. Links arrive straight away with *Open* and *Copy*, and stay in *Received*.
+- **Named sessions and filters.** The host can name a session (say, "Physics lab"). *Received* remembers who sent each file and in which session, and filters by either. *Clear* empties the list in the app; your files stay in the save folder.
+- **Settings.** Turn off the edge preview while dragging, accept files automatically, or keep Fling in the system tray beside the clock instead of the taskbar. *Preview screen edges* in the app menu shows where the edges appear.
 - **Received library.** A *Received* tab lists everything in your save folder, with thumbnails, search and type filters. Open any file right inside the app: images, PDFs, video, audio, text and code, and CSV tables. There's no need to dig through Downloads.
 - **Preview after every transfer.** Accepting a file shows a *Just received* card with a large preview and a one-click full viewer. Senders see a thumbnail of what they're sending and a *Delivered* confirmation.
 - **One group code.** Everyone in a session sees the same eight-character code and confirms it once. A new groupmate joining later changes the code, so the group checks it again with them.
@@ -23,7 +27,7 @@ Everyone in the group needs Fling on their own PC and must be on the same Wi-Fi 
 - **Invite codes that last.** The invite code works for the whole session, so people can join mid-way, up to six in total.
 - **Pairs on your network by itself.** The host's Fling is the pairing service. Joiners type the 8-digit code and Fling finds the host on the local network. No hosted server or account is needed.
 - **A calmer layout that never scrolls.** Every screen fits the window, and the library pages through files instead of scrolling. An orange bar marks the side of each card that faces you once you can send to that person.
-- **Drag guidance.** As soon as you start dragging a file from Explorer or the desktop, skeleton targets peek out from each edge that has someone on it, and fill in as you get closer. It completes into the real drop target when the file reaches the edge.
+- **Drag guidance.** As soon as you start dragging a file or link (from Explorer, the desktop or a browser, with a mouse, touchpad or pen), skeleton targets peek out from each edge that has someone on it, and fill in as you get closer. It completes into the real drop target when the file reaches the edge.
 
 The in-app viewer only reads files. Types that can run code (`.exe`, `.bat`, `.ps1`, `.msi` and similar) are never opened from Fling, only shown in Explorer. Other files open in their default app only when you choose **Open in app**.
 

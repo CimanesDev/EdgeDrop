@@ -47,8 +47,8 @@ fn error(message: &str) -> io::Error {
 
 #[derive(Clone, Serialize)]
 pub struct Offer {
-    name: String,
-    size: u64,
+    pub name: String,
+    pub size: u64,
 }
 
 pub struct Source {
