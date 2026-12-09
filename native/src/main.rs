@@ -1544,6 +1544,14 @@ fn phone_status(window: WebviewWindow, state: State<'_, AppState>) -> Result<ser
     Ok(state.phone.status(&phone_addresses()))
 }
 
+/// Stops the page for phones; the phone keeps its key and reconnects when it starts again.
+#[tauri::command]
+fn phone_stop(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    state.phone.stop();
+    Ok(state.phone.status(&phone_addresses()))
+}
+
 /// A new QR code: the old one, and any phone using it, stop working.
 #[tauri::command]
 fn phone_forget(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
@@ -1877,6 +1885,7 @@ fn main() {
             phone_open,
             phone_status,
             phone_forget,
+            phone_stop,
             phone_qr,
             phone_choose,
             phone_drop,

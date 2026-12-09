@@ -32,6 +32,7 @@ if (window.__TAURI__) {
     phoneOpen: (name) => call('phone_open', { name }),
     phoneStatus: () => call('phone_status'),
     phoneForget: () => call('phone_forget'),
+    phoneStop: () => call('phone_stop'),
     phoneQr: (url) => call('phone_qr', { url }),
     phoneChoose: () => call('phone_choose'),
     phoneDrop: () => call('phone_drop'),

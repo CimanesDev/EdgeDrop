@@ -160,7 +160,7 @@ const Library = {
         card = file.text != null ? this.textCard(file) : file.link ? this.linkCard(file) : file.folder ? this.folderCard(file) : this.card(file);
         if (!file.link && !file.folder) this.observer.observe(card);
       }
-      card.querySelector('.card-from').textContent = file.from ? `From ${file.from}` : '';
+      card.querySelector('.card-from').textContent = file.from ? `From ${file.from === 'Your phone' ? 'your phone' : file.from}` : '';
       card.dataset.index = String(start + index);
       card.querySelector('.card-time').textContent = relativeTime(file.modified);
       card.classList.toggle('is-new', this.fresh.has(file.name));
