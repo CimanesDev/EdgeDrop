@@ -164,7 +164,27 @@ pub async fn install(release: &Release) -> Result<PathBuf, String> {
     })
     .await
     .map_err(|error| error.to_string())??;
+    note_installed_version(&exe, &release.version);
     Ok(exe)
+}
+
+/// When this copy came from the installer, keep the version in Windows' list of installed
+/// apps current. A portable copy (anywhere else) leaves the registry alone.
+fn note_installed_version(exe: &Path, version: &str) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let reg = |args: &[&str]| {
+        std::process::Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output().ok()
+    };
+    let Some(out) = reg(&["query", r"HKCU\Software\CimanesDev\Fling", "/ve"]) else { return };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let installed = text.lines().find_map(|line| line.split_once("REG_SZ").map(|(_, dir)| dir.trim().to_string()));
+    let here = exe.parent().map(|dir| dir.to_string_lossy().to_lowercase());
+    if installed.map(|dir| dir.trim_end_matches('\\').to_lowercase()) == here {
+        let version = version.trim_start_matches('v');
+        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fling";
+        reg(&["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]);
+    }
 }
 
 /// Removes the copy an update left behind. It may still be running for a moment.

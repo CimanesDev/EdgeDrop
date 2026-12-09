@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#faf7f4">
+<title>Fling</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="phone.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <img src="icon.png" alt="" width="34" height="34">
+    <div class="who">
+      <h1>Fling</h1>
+      <p id="status" class="status" data-state="busy"><i></i><span>Connecting to your PC…</span></p>
+    </div>
+  </header>
+
+  <section class="stale" id="stale" hidden>
+    <h2>Scan the code again</h2>
+    <p>This link is out of date. In Fling on your PC, choose <b>Connect your phone</b> and scan the QR code with your camera.</p>
+  </section>
+
+  <section class="card send" id="sendCard" hidden>
+    <h2>Send to your PC</h2>
+    <label class="pick">
+      <input type="file" id="files" multiple>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+      <span>Choose photos or files</span>
+    </label>
+    <p class="limit">Up to 100 MB each. Files go straight to your PC.</p>
+    <form id="noteForm" class="note">
+      <textarea id="note" rows="2" maxlength="10000" placeholder="Or type a note, paste a link…"></textarea>
+      <button type="submit" id="noteSend" disabled>Send</button>
+    </form>
+    <ul class="list" id="uploads"></ul>
+  </section>
+
+  <section class="card inbox" id="inboxCard" hidden>
+    <h2>From your PC</h2>
+    <p class="empty" id="empty">Drop a file on <b>Your phone</b> in Fling on your PC, and it shows up here.</p>
+    <ul class="list" id="inbox"></ul>
+  </section>
+
+  <p class="foot" id="foot" hidden>Sealed end to end with a key only this phone and your PC know. Keep this page open while you send.</p>
+</main>
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+<script src="nacl.js"></script>
+<script src="phone.js"></script>
+</body>
+</html>

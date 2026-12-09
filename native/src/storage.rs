@@ -174,6 +174,11 @@ impl Incoming {
         Ok(self.offset)
     }
 
+    /// SHA-256 of what was written so far, for callers that check integrity another way.
+    pub fn digest(&self) -> String {
+        format!("{:x}", self.hash.clone().finalize())
+    }
+
     pub fn finish(mut self, digest: &str) -> io::Result<PathBuf> {
         if self.offset != self.offer.size || format!("{:x}", self.hash.clone().finalize()) != digest
         {

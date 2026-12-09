@@ -35,9 +35,9 @@ jobs:
         working-directory: native
         run: cargo test --locked --release
 
+      # Builds native/target/release/Fling.exe (the installer is bundled after signing).
       - name: Build
-        working-directory: native
-        run: cargo build --locked --release
+        run: npx tauri build --no-bundle -- --locked
 
       # Optional Authenticode signing, so Windows SmartScreen knows who made Fling.
       # Add WINDOWS_CERT_PFX (the .pfx file, base64) and WINDOWS_CERT_PASSWORD as repository
@@ -52,16 +52,39 @@ jobs:
           $pfx = Join-Path $env:RUNNER_TEMP 'fling.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
-          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d Fling native/target/release/edgedrop.exe
+          & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d Fling native/target/release/Fling.exe
           $code = $LASTEXITCODE
           Remove-Item $pfx
           exit $code
+
+      # The Windows installer: per-user (no admin), Start menu and desktop shortcuts, an
+      # uninstaller, and an offer to allow Fling through the firewall on private networks.
+      - name: Installer
+        shell: pwsh
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          npx tauri bundle --bundles nsis
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $setup = Get-ChildItem native/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $setup.FullName dist/Fling-Setup-x64.exe
+          if ($env:CERT_PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'fling.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_PFX))
+            $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+            & $signtool.FullName sign /f $pfx /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Fling Setup" dist/Fling-Setup-x64.exe
+            $code = $LASTEXITCODE
+            Remove-Item $pfx
+            if ($code -ne 0) { exit $code }
+          }
+          (Get-FileHash dist/Fling-Setup-x64.exe -Algorithm SHA256).Hash | Out-File -Encoding ascii dist/Fling-Setup-x64.exe.sha256
 
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/Fling | Out-Null
-          Copy-Item native/target/release/edgedrop.exe dist/Fling/Fling.exe
+          Copy-Item native/target/release/Fling.exe dist/Fling/Fling.exe
           Copy-Item README.md dist/Fling/README.md
           Compress-Archive -Path dist/Fling/* -DestinationPath dist/Fling-windows-x64.zip
           (Get-FileHash dist/Fling-windows-x64.zip -Algorithm SHA256).Hash | Out-File -Encoding ascii dist/Fling-windows-x64.zip.sha256
@@ -86,7 +109,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Fling-windows-x64
-          path: dist/Fling-windows-x64.zip
+          path: |
+            dist/Fling-windows-x64.zip
+            dist/Fling-Setup-x64.exe
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
@@ -94,14 +119,16 @@ jobs:
         with:
           name: Fling ${{ github.ref_name }}
           files: |
+            dist/Fling-Setup-x64.exe
+            dist/Fling-Setup-x64.exe.sha256
             dist/Fling-windows-x64.zip
             dist/Fling-windows-x64.zip.sha256
             dist/Fling-windows-x64.zip.sig
           body: |
-            **[Download Fling-windows-x64.zip](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Fling-windows-x64.zip)** for Windows 10 and 11 (64-bit).
+            **[Download the Fling installer](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Fling-Setup-x64.exe)** for Windows 10 and 11 (64-bit). Prefer no install? Get the [portable zip](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/Fling-windows-x64.zip) instead.
 
-            1. Extract the zip and open `Fling.exe`. If Windows says *Windows protected your PC*, choose **More info → Run anyway**. Already have Fling 0.7 or later? It offers this update by itself.
-            2. When you start a session, allow Fling through Windows Firewall on **private networks**.
+            1. Run `Fling-Setup-x64.exe`. It installs for your account only, with no admin rights needed, and adds Fling to the Start menu. If Windows says *Windows protected your PC*, choose **More info → Run anyway**. Already have Fling 0.7 or later? It offers this update by itself.
+            2. Let the installer allow Fling through Windows Firewall on **private networks**, so other PCs and your phone can reach it.
             3. Everyone installs Fling on their own PC and joins the same Wi-Fi. One person starts a session; the others type the 8-digit code.
 
             Website: https://cimanesdev.github.io/Fling/

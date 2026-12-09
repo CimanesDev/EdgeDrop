@@ -1,6 +1,6 @@
 {
   "name": "edgedrop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Direct file handoff between nearby laptops",
   "main": "server.js",
   "directories": {
@@ -18,8 +18,10 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "gsap": "^3.15.1",
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.65.2",
+    "tweetnacl": "^1.0.3"
   },
   "productName": "EdgeDrop",
   "private": true

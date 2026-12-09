@@ -4,18 +4,20 @@
 
 *By CimanesDev.* Fling is a Windows app for tossing files to up to five groupmates in one session. Pair with a code, check one group code together, then drag a file onto a groupmate, or off the edge of your screen toward them. It lands on theirs, and they choose whether to accept it.
 
-**[Download Fling for Windows](https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip)** · [Website](https://cimanesdev.github.io/Fling/) · [All releases](https://github.com/CimanesDev/Fling/releases)
+**[Download the Fling installer](https://github.com/CimanesDev/Fling/releases/latest/download/Fling-Setup-x64.exe)** · [Portable zip](https://github.com/CimanesDev/Fling/releases/latest/download/Fling-windows-x64.zip) · [Website](https://cimanesdev.github.io/Fling/) · [All releases](https://github.com/CimanesDev/Fling/releases)
 
 ## Install
 
-1. Download `Fling-windows-x64.zip` and extract it anywhere, for example to your Desktop.
-2. Open `Fling.exe`. It is not code-signed yet, so Windows may show *Windows protected your PC*: choose **More info → Run anyway**.
-3. The first time someone starts a session, Windows Firewall asks whether Fling may use the network. Allow it on **private networks**, or other devices can't find the session.
+1. Download and run `Fling-Setup-x64.exe`. It installs Fling for your Windows account only (no admin rights), adds it to the Start menu and the desktop, and registers an uninstaller under *Installed apps*. It is not code-signed yet, so Windows may show *Windows protected your PC*: choose **More info → Run anyway**.
+2. At the end, the installer offers to allow Fling through Windows Firewall on **private networks** (Windows asks for permission once). Say yes, or other PCs and your phone can't reach Fling. Public networks stay blocked.
+3. Prefer no install? Download `Fling-windows-x64.zip`, extract it anywhere and open `Fling.exe`. Windows Firewall then asks the first time someone starts a session.
 
 Everyone in the group needs Fling on their own PC and must be on the same Wi-Fi or wired network. Nothing to sign up for, and no server to set up.
 
 **What's new in Fling**
 
+- **Your phone, by QR code.** Choose *Connect your phone* in the sidebar and scan the code with the phone's camera. The phone opens a small page in its browser (iPhone and Android, nothing to install) where it sends photos, files and notes to your PC and gets back whatever you drop on *Your phone* in Fling. Everything after the page itself is sealed with XSalsa20-Poly1305 under a key that only travels inside the QR code, in the part of the address browsers never send, so other devices on the Wi-Fi can't read or fake it. *New code* disconnects the old phone. The phone needs the same Wi-Fi as the PC; files are up to 100 MB each, like everywhere in Fling.
+- **A real installer.** `Fling-Setup-x64.exe` installs per user without admin rights, with Start menu and desktop shortcuts and an uninstaller, installs Microsoft's WebView2 runtime if a PC lacks it, and offers to set up the firewall rule. The portable zip is still there.
 - **Several files at once.** Drop or pick up to 20 files together. They arrive as one offer with *Accept all*, and up to three transfers run at the same time per person while more wait their turn. You can send again while something is still sending.
 - **Links and tabs.** Drag a link, or the site icon beside a browser's address bar, onto someone or off the screen edge. Or use the link button on their card. Links arrive straight away with *Open* and *Copy*, and stay in *Received*.
 - **Folders.** Drop a whole folder. Fling zips it on the way out and unpacks it on the other side, so it arrives as a folder with *Open folder*.
@@ -77,6 +79,8 @@ cargo build --locked --release
 cargo test --locked --release
 .\target\release\edgedrop.exe
 ```
+
+To build the installer the way releases do (from the repository root, after `npm ci`): `npx tauri build --bundles nsis`. It writes `native\target\release\bundle\nsis\Fling_<version>_x64-setup.exe`.
 
 The signaling service uses Node.js 24. From the source root:
 
