@@ -5,6 +5,7 @@ mod demo;
 mod droptarget;
 mod explorer;
 mod library;
+mod phone;
 mod preview;
 mod storage;
 mod updater;
@@ -22,6 +23,7 @@ use std::{
         Mutex,
     },
 };
+use std::sync::Arc;
 use storage::{Incoming, Offer, Source};
 use tauri::{
     ipc::{InvokeBody, Request, Response},
@@ -274,6 +276,8 @@ struct AppState {
     /// Whether this PC hosts sessions for other devices on the local network.
     lan: bool,
     thumbs: Mutex<()>,
+    /// A phone joined by QR code, through a small page Fling serves on the local network.
+    phone: Arc<phone::Phone>,
 }
 
 fn only_main(window: &WebviewWindow) -> Result<(), String> {
@@ -1204,7 +1208,8 @@ fn drag(app: &AppHandle, window: &str, event: Drag) -> bool {
         .unwrap()
         .edge
         .as_ref()
-        .is_some_and(|e| !e.busy && !e.empty());
+        .is_some_and(|e| !e.busy && !e.empty())
+        || (side.is_none() && state.phone.connected());
     let scale = webview.scale_factor().unwrap_or(1.0);
     let position_event = if side.is_some() { "edge-drag-position" } else { "main-drag-over" };
     match event {
@@ -1462,6 +1467,182 @@ async fn send_clipboard_image(window: WebviewWindow, recipient: String, name: St
     .map_err(message)?
 }
 
+fn phone_events(app: &AppHandle) -> impl Fn(phone::Event) + Send + Sync + 'static {
+    let app = app.clone();
+    move |event| {
+        let payload = match event {
+            phone::Event::State => serde_json::json!({ "kind": "state" }),
+            phone::Event::File { name, folder } => {
+                if let Ok(mut files) = app.state::<AppState>().files.lock() {
+                    if name.to_ascii_lowercase().ends_with(".zip") {
+                        files.received_zips.insert(name.clone());
+                    }
+                    files.saved = Some(folder.join(&name));
+                }
+                serde_json::json!({ "kind": "file", "name": name, "folder": folder })
+            }
+            phone::Event::Text(text) => serde_json::json!({ "kind": "text", "text": text }),
+        };
+        let _ = app.emit_to("main", "phone-event", payload);
+    }
+}
+
+fn qr_image(url: &str) -> Option<String> {
+    use base64::Engine;
+    let code = qrcode::QrCode::with_error_correction_level(url, qrcode::EcLevel::M).ok()?;
+    let svg = code
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(232, 232)
+        .quiet_zone(true)
+        .dark_color(qrcode::render::svg::Color("#1d1611"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    Some(format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg)))
+}
+
+fn phone_addresses() -> Vec<String> {
+    if phone::local_only() { vec!["127.0.0.1".into()] } else { lan_addresses() }
+}
+
+fn phone_status_value(state: &AppState) -> serde_json::Value {
+    let mut status = state.phone.status(&phone_addresses());
+    if let Some(qr) = status["urls"][0].as_str().and_then(qr_image) {
+        status["qr"] = qr.into();
+    }
+    status
+}
+
+/// The QR code for one of this PC's phone addresses (never any other text).
+#[tauri::command]
+fn phone_qr(window: WebviewWindow, state: State<'_, AppState>, url: String) -> Result<String, String> {
+    only_main(&window)?;
+    let known = state.phone.status(&phone_addresses())["urls"].as_array().is_some_and(|urls| urls.iter().any(|u| u == &url));
+    if !known {
+        return Err("That address is no longer this PC's.".into());
+    }
+    qr_image(&url).ok_or("Could not make the code.".into())
+}
+
+/// Starts the page for phones, if needed, and returns its address and QR code.
+#[tauri::command]
+fn phone_open(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    if state.demo {
+        return Err("Connect your phone from the main Fling window.".into());
+    }
+    state.phone.set_pc_name(&name);
+    state.phone.start(phone_events(window.app_handle()))?;
+    if phone_addresses().is_empty() {
+        return Err("This PC isn't on a Wi-Fi or wired network.".into());
+    }
+    Ok(phone_status_value(&state))
+}
+
+#[tauri::command]
+fn phone_status(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    Ok(state.phone.status(&phone_addresses()))
+}
+
+/// A new QR code: the old one, and any phone using it, stop working.
+#[tauri::command]
+fn phone_forget(window: WebviewWindow, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    only_main(&window)?;
+    state.phone.forget();
+    Ok(phone_status_value(&state))
+}
+
+/// Queues files and folders (zipped) for the phone. Returns the names queued.
+fn phone_queue(state: &AppState, payload: Payload) -> Result<Vec<String>, String> {
+    let paths = match payload {
+        Payload::Link { url, .. } => {
+            state.phone.send_text(&url)?;
+            return Ok(vec![url]);
+        }
+        Payload::Files(paths) => paths,
+    };
+    if paths.len() > MAX_BATCH {
+        return Err(format!("Send up to {MAX_BATCH} files at a time."));
+    }
+    let mut names = Vec::new();
+    for path in paths {
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            let temp = outgoing_temp().join(uuid::Uuid::new_v4().to_string());
+            match bundle::pack(&path, &temp).map_err(message).and_then(|zip| state.phone.send_file(&zip, Some(temp.clone()))) {
+                Ok(name) => names.push(name),
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&temp);
+                    return Err(error);
+                }
+            }
+        } else {
+            names.push(state.phone.send_file(&path, None)?);
+        }
+    }
+    Ok(names)
+}
+
+#[tauri::command]
+async fn phone_choose(window: WebviewWindow) -> Result<Vec<String>, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        match rfd::FileDialog::new().set_title("Choose files for your phone").pick_files() {
+            Some(paths) => phone_queue(&app.state::<AppState>(), Payload::Files(paths)),
+            None => Ok(Vec::new()),
+        }
+    })
+    .await
+    .map_err(message)?
+}
+
+/// Sends what was just dropped on the phone card.
+#[tauri::command]
+async fn phone_drop(window: WebviewWindow) -> Result<Vec<String>, String> {
+    only_main(&window)?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let payload = state.files.lock().map_err(message)?.pending.take();
+        match payload {
+            Some(payload) => phone_queue(&state, payload),
+            None => Ok(Vec::new()),
+        }
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+fn phone_text(window: WebviewWindow, state: State<'_, AppState>, text: String) -> Result<(), String> {
+    only_main(&window)?;
+    state.phone.send_text(&text)
+}
+
+/// Sends the clipboard image read last to the phone as a PNG.
+#[tauri::command]
+async fn phone_clipboard_image(window: WebviewWindow, name: String) -> Result<(), String> {
+    only_main(&window)?;
+    if !storage::valid_name(&name) || !name.to_ascii_lowercase().ends_with(".png") {
+        return Err("Invalid image name.".into());
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let image = state.clipboard_image.lock().map_err(message)?.take().ok_or("Copy an image first.")?;
+        let temp = outgoing_temp().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&temp).map_err(message)?;
+        let path = temp.join(&name);
+        let result = fs::write(&path, image).map_err(message).and_then(|()| state.phone.send_file(&path, Some(temp.clone())));
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&temp);
+        }
+        result.map(drop)
+    })
+    .await
+    .map_err(message)?
+}
+
 /// Unpacks a received folder zip in the save folder. Returns the new folder's name.
 #[tauri::command]
 async fn unpack_folder(window: WebviewWindow, name: String) -> Result<String, String> {
@@ -1572,6 +1753,13 @@ fn main() {
                 demo_port,
                 lan,
                 thumbs: Mutex::new(()),
+                phone: {
+                    let _ = fs::create_dir_all(&directory);
+                    let handle = app.handle().clone();
+                    Arc::new(phone::Phone::new(directory.join("phone.key"), move || {
+                        handle.state::<AppState>().folder.lock().map(|f| f.clone()).unwrap_or_default()
+                    }))
+                },
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .icon(window_icon())?
@@ -1686,6 +1874,14 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            phone_open,
+            phone_status,
+            phone_forget,
+            phone_qr,
+            phone_choose,
+            phone_drop,
+            phone_text,
+            phone_clipboard_image,
             config,
             choose,
             read_file,

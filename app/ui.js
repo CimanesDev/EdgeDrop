@@ -322,6 +322,7 @@ function askLink(link) {
     $('shareImageOn').checked = Boolean(copied.image);
     if (copied.image) $('shareImagePreview').src = copied.image;
     $('linkDialog').dataset.recipient = link.id;
+    $('shareHint').hidden = link.id === 'phone';
     $('linkDialog').returnValue = '';
     syncShare();
     $('linkDialog').showModal();
@@ -341,6 +342,15 @@ $('linkInput').oninput = syncShare;
 $('linkDialog').onclose = () => {
   if ($('linkDialog').returnValue !== 'send') return;
   const recipient = $('linkDialog').dataset.recipient;
+  if (recipient === 'phone') {
+    if (!$('shareImage').hidden && $('shareImageOn').checked) {
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
+      return run(async () => { await api.phoneClipboardImage(`Screenshot ${stamp}.png`); notify('Sent to your phone'); });
+    }
+    const text = $('linkInput').value.trim();
+    if (text) run(async () => { await api.phoneText(text); notify('Sent to your phone'); });
+    return;
+  }
   if (!$('shareImage').hidden && $('shareImageOn').checked) {
     const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '.');
     return run(async () => group.offer(await api.sendClipboardImage(recipient, `Screenshot ${stamp}.png`)));
@@ -352,6 +362,113 @@ $('linkDialog').onclose = () => {
   }
   run(() => group.offer({ recipient, files: [], text }));
 };
+
+/* ---------- Your phone: joins by QR code, sends and receives through a page Fling serves ---------- */
+const phone = { connected: false, device: '' };
+function applyPhone(status) {
+  const was = phone.connected;
+  phone.connected = Boolean(status?.connected);
+  phone.device = status?.device || '';
+  $('phoneConnect').hidden = phone.connected;
+  $('phoneCard').hidden = !phone.connected;
+  $('phoneStatus').hidden = !phone.connected;
+  $('phoneName').textContent = phone.device ? `Your ${phone.device}` : 'Your phone';
+  if (phone.connected && !was) {
+    try { localStorage.setItem('flingPhone', '1'); } catch {}
+    if ($('phoneDialog').open) {
+      $('phoneDoneText').textContent = phone.device ? `${phone.device} connected` : 'Phone connected';
+      $('phoneDone').hidden = false;
+      setTimeout(() => { if ($('phoneDialog').open) $('phoneDialog').close(); }, 1400);
+    } else {
+      notify(`${phone.device || 'Your phone'} connected`);
+    }
+  }
+}
+// With several networks (Wi-Fi plus a cable, say), the phone may only reach one: let people switch.
+let phoneUrls = [];
+let phoneUrlIndex = 0;
+function showPhoneCode(status) {
+  phoneUrls = status.urls || [];
+  phoneUrlIndex = 0;
+  $('phoneQrImage').src = status.qr || '';
+  paintPhoneUrl();
+}
+function paintPhoneUrl() {
+  const box = $('phoneUrl');
+  box.hidden = phoneUrls.length < 2;
+  if (box.hidden) return;
+  const host = new URL(phoneUrls[phoneUrlIndex]).hostname;
+  box.replaceChildren(document.createTextNode(`Using this PC’s address ${host}.`));
+  const next = document.createElement('button');
+  next.type = 'button';
+  next.className = 'text-btn';
+  next.textContent = 'Phone can’t open it? Try another';
+  next.onclick = () => run(async () => {
+    phoneUrlIndex = (phoneUrlIndex + 1) % phoneUrls.length;
+    $('phoneQrImage').src = await api.phoneQr(phoneUrls[phoneUrlIndex]);
+    paintPhoneUrl();
+  });
+  box.append(next);
+}
+function openPhone() {
+  run(async () => {
+    const status = await api.phoneOpen(myName || localStorage.getItem('flingName') || '');
+    showPhoneCode(status);
+    $('phoneDone').hidden = true;
+    applyPhone(status);
+    $('phoneDialog').showModal();
+  });
+}
+function sentToPhone(names) {
+  if (!names?.length) return;
+  notify(names.length > 1 ? `Sent ${names.length} files to your phone` : `Sent ${names[0]} to your phone`);
+}
+$('phoneConnect').onclick = openPhone;
+$('phoneShowQr').onclick = openPhone;
+$('phoneSend').onclick = () => run(async () => sentToPhone(await api.phoneChoose()));
+$('phoneText').onclick = () => askLink({ id: 'phone', name: 'your phone' });
+// A new code disconnects the phone, so it takes a second click (a stray double-click can't do it).
+let forgetArmed = 0;
+$('phoneForget').onclick = () => run(async () => {
+  if (Date.now() - forgetArmed > 3000) {
+    forgetArmed = Date.now();
+    $('phoneForget').textContent = 'Click again to disconnect';
+    setTimeout(() => { if (Date.now() - forgetArmed >= 3000) $('phoneForget').textContent = 'New code'; }, 3100);
+    return;
+  }
+  forgetArmed = 0;
+  $('phoneForget').textContent = 'New code';
+  const status = await api.phoneForget();
+  showPhoneCode(status);
+  $('phoneDone').hidden = true;
+  applyPhone(status);
+  notify('New code made. Your old phone link no longer works.');
+});
+api.onPhone?.((event) => {
+  if (event.kind === 'state') return void api.phoneStatus().then(applyPhone).catch(() => {});
+  const at = Date.now();
+  if (event.kind === 'file') {
+    group.saved = { name: event.name, folder: event.folder, from: 'your phone', at };
+    History.add({ kind: 'file', name: event.name, from: 'Your phone', session: '', sessionId: '', at });
+    Library.fresh.add(event.name);
+    void Library.refresh();
+    return notify(`Saved ${event.name} from your phone`);
+  }
+  if (event.kind === 'text') {
+    const url = /^https?:\/\/\S{3,}$/i.test(event.text) && event.text.length <= 4096;
+    const entry = url ? { kind: 'link', url: event.text, title: '', from: 'Your phone', session: '', sessionId: '', at }
+      : { kind: 'text', text: event.text, from: 'Your phone', session: '', sessionId: '', at };
+    group.lastLink = entry;
+    History.add(entry);
+    notify(url ? 'Your phone sent a link' : 'Your phone sent some text');
+  }
+});
+// A phone paired before reconnects by itself once Fling is open again.
+try {
+  if (localStorage.getItem('flingPhone') === '1') {
+    void api.phoneOpen?.(localStorage.getItem('flingName') || '').then(applyPhone).catch(() => {});
+  }
+} catch {}
 
 let undoTimer;
 function showUndo(message, undo) {
@@ -688,7 +805,7 @@ function chooseFor(recipient) {
 
 // Files dropped on the main window go to the card under the pointer.
 function cardAt(x, y) {
-  return document.elementFromPoint(x, y)?.closest('.person[data-state="ready"]') || null;
+  return document.elementFromPoint(x, y)?.closest('.person[data-state="ready"], .phone-card:not([hidden])') || null;
 }
 let hovered = null;
 function hover(card) {
@@ -710,6 +827,7 @@ api.onMainDrop?.(({ x, y }) => run(async () => {
   $('desk').classList.remove('dragging');
   const ready = group.active;
   const card = cardAt(x, y);
+  if (card?.id === 'phoneCard' || (!card && !ready.length && phone.connected)) return sentToPhone(await api.phoneDrop());
   const recipient = card?.dataset.person || (ready.length === 1 ? ready[0].id : null);
   const file = await api.dropTo(recipient);
   if (file) await group.offer(file);

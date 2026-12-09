@@ -159,6 +159,32 @@ button.sm { height: 28px; font-size: 12.5px; }
 .digits.big span.gap { margin-right: min(14px, 3cqi); }
 
 .folder-section { padding-top: 14px; border-top: 1px solid var(--rule); }
+
+/* ---------- Your phone ---------- */
+.phone-section { padding-top: 14px; border-top: 1px solid var(--rule); }
+.phone-connect { justify-content: flex-start; gap: 9px; height: 34px; padding: 0 10px; border: 1px dashed var(--rule-2); background: transparent; color: var(--ink-2); font-weight: 600; font-size: 12.5px; }
+.phone-connect:hover:not(:disabled) { background: var(--paper); border-style: solid; color: var(--ink); }
+.phone-connect svg, .phone-who svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--orange); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.phone-card { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--paper); box-shadow: inset 3px 0 0 var(--orange); transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+.phone-card.target { border-color: var(--orange); background: var(--orange-wash); box-shadow: inset 3px 0 0 var(--orange), 0 0 0 3px rgb(255 100 20 / .14); }
+.phone-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.phone-who div { display: grid; min-width: 0; }
+.phone-who strong { font: 600 13px/1.25 var(--display); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone-who span { font-size: 11.5px; color: var(--ink-3); }
+.phone-actions { display: flex; gap: 6px; }
+.phone-actions .secondary { flex: 1; padding: 0 8px; }
+.phone-actions .icon-btn { width: 28px; height: 28px; flex-shrink: 0; }
+.phone-dialog { width: min(480px, calc(100vw - 48px)); }
+.phone-pair { display: grid; grid-template-columns: 200px 1fr; gap: 18px; align-items: center; margin: 2px 0 8px; }
+.phone-qr { position: relative; width: 200px; height: 200px; border-radius: 12px; border: 1px solid var(--rule); background: #fff; overflow: hidden; }
+.phone-qr img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.phone-done { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; background: rgb(255 255 255 / .94); color: var(--ok); font-weight: 650; font-size: 14px; }
+.phone-done svg { width: 44px; height: 44px; padding: 9px; border-radius: 50%; background: var(--ok-wash); stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.phone-steps { margin: 0; padding-left: 18px; display: grid; gap: 10px; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+.phone-steps b { color: var(--ink); font-weight: 600; }
+#phoneUrl { font-size: 12px; color: var(--ink-3); }
+#phoneUrl .text-btn { font-size: 12px; margin-left: 6px; }
+.dialog-actions .grow { flex: 1; }
 .folder-path { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; direction: rtl; text-align: left; }
 .folder-section .folder-path { padding: 0 6px; }
 .folder-actions { display: flex; gap: 14px; padding: 0 6px; }
@@ -469,6 +495,11 @@ progress::-webkit-progress-value { background: var(--orange); transition: width 
   .me-screen > * { gap: 8px; }
   .code-strip > span { padding: 10px 8px; }
   .person-actions { margin-top: 5px; }
+  /* Short windows: keep the sidebar inside the window during a session. */
+  .sidebar { gap: 14px; }
+  .phone-section, .folder-section { padding-top: 10px; }
+  .phone-who span, #roomHint { display: none; }
+  .phone-card { gap: 6px; padding: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }

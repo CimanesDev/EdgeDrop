@@ -1,13 +1,46 @@
 {
   "productName": "Fling",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "identifier": "local.edgedrop.desktop",
-  "build": {"frontendDist":"../app"},
+  "build": {
+    "frontendDist": "../app"
+  },
   "app": {
     "withGlobalTauri": true,
     "security": {
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; frame-src blob:; connect-src ipc: http://ipc.localhost wss: ws:; base-uri 'none'; form-action 'none'"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico"], "publisher": "CimanesDev", "copyright": "Copyright 2026 CimanesDev" }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "publisher": "CimanesDev",
+    "copyright": "Copyright 2026 CimanesDev",
+    "shortDescription": "Send files to the person next to you",
+    "longDescription": "Fling sends files, folders, links and notes to people on the same Wi-Fi, and to your phone by QR code. No account, no cloud.",
+    "homepage": "https://cimanesdev.github.io/Fling/",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English"
+        ],
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/installer-sidebar.bmp",
+        "headerImage": "icons/installer-header.bmp",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  },
+  "mainBinaryName": "Fling"
 }

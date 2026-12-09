@@ -54,6 +54,19 @@
       <button id="disconnect" class="text-btn danger end-btn" hidden>End session</button>
     </section>
 
+    <section class="side-section phone-section" aria-labelledby="phoneLabel">
+      <div class="side-label"><span id="phoneLabel">Phone</span><span id="phoneStatus" class="status" data-state="ready" hidden>Connected</span></div>
+      <button id="phoneConnect" class="phone-connect"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2.2"/><path d="M8.6 14.6h2.8"/></svg><span>Connect your phone</span></button>
+      <div class="phone-card" id="phoneCard" data-person="phone" hidden>
+        <div class="phone-who"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2.2"/><path d="M8.6 14.6h2.8"/></svg><div><strong id="phoneName">Your phone</strong><span>Drop files here to send</span></div></div>
+        <div class="phone-actions">
+          <button id="phoneSend" class="secondary sm">Send file…</button>
+          <button id="phoneText" class="secondary sm">Text…</button>
+          <button id="phoneShowQr" class="icon-btn" aria-label="Show the phone QR code" title="QR code"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><path d="M11.5 11.5h2v2M17 11.5v2M11.5 17h5.5M15 15v2"/></svg></button>
+        </div>
+      </div>
+    </section>
+
     <section class="side-section folder-section" aria-labelledby="folderLabel">
       <div class="side-label"><span id="folderLabel">Saving to</span></div>
       <p class="folder-path" id="folderPath" translate="no">Loading folder…</p>
@@ -356,6 +369,24 @@
       <textarea id="linkInput" name="text" rows="4" maxlength="10000" placeholder="Paste a link, a note, some code…" spellcheck="false"></textarea></div>
     <p class="hint" id="shareHint">Tip: you can also drag a link, or the icon beside a browser’s address bar, onto someone or off the screen edge.</p>
     <div class="dialog-actions"><button class="secondary" value="cancel" formnovalidate>Cancel</button><button class="primary" value="send" id="linkSend">Send</button></div>
+  </form>
+</dialog>
+
+<dialog id="phoneDialog" class="settings-dialog phone-dialog" aria-labelledby="phoneDialogTitle">
+  <form method="dialog">
+    <header><h2 id="phoneDialogTitle">Connect your phone</h2><button class="icon-btn" value="cancel" formnovalidate aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg></button></header>
+    <div class="phone-pair">
+      <div class="phone-qr"><img id="phoneQrImage" alt="QR code that opens Fling on your phone" width="200" height="200">
+        <div class="phone-done" id="phoneDone" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3.2L15 7"/></svg><span id="phoneDoneText">Connected</span></div></div>
+      <ol class="phone-steps">
+        <li>Put your phone on the <b>same Wi-Fi</b> as this PC.</li>
+        <li>Point the <b>camera</b> at the code and open the link.</li>
+        <li>Send photos and files both ways. No app to install.</li>
+      </ol>
+    </div>
+    <p class="hint" id="phoneUrl" translate="no"></p>
+    <p class="hint">Whoever scans this code can swap files with this PC, so keep it to yourself. <b>New code</b> disconnects the old one.</p>
+    <div class="dialog-actions"><button class="text-btn" type="button" id="phoneForget">New code</button><span class="grow"></span><button class="primary" value="done">Done</button></div>
   </form>
 </dialog>
 
