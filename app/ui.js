@@ -295,6 +295,9 @@ function renderTransfers() {
   box.replaceChildren(...rows);
 }
 
+/** "from Mia", but "from your phone" mid-sentence. */
+const fromLabel = (name) => name === 'Your phone' ? 'your phone' : name;
+
 function renderLink() {
   const item = group.lastLink;
   const show = item && item.at !== dismissedLink && Date.now() - item.at < 10 * 60_000;
@@ -306,7 +309,7 @@ function renderLink() {
   $('linkTitle').textContent = text ? item.text.split('\n')[0].slice(0, 120) : item.title || item.url;
   $('linkTitle').title = text ? item.text.slice(0, 600) : item.title || item.url;
   $('linkUrl').textContent = text ? (item.text.length > 120 || item.text.includes('\n') ? `${item.text.length} characters` : '') : item.url;
-  $('linkFrom').textContent = `from ${item.from}`;
+  $('linkFrom').textContent = `from ${fromLabel(item.from)}`;
   $('linkOpen').hidden = text;
 }
 
@@ -398,7 +401,8 @@ function paintPhoneUrl() {
   box.hidden = phoneUrls.length < 2;
   if (box.hidden) return;
   const host = new URL(phoneUrls[phoneUrlIndex]).hostname;
-  box.replaceChildren(document.createTextNode(`Using this PC’s address ${host}.`));
+  delete box.dataset.key;
+  paintSecretLine(box, 'Using this PC’s address ', [host], '.');
   const next = document.createElement('button');
   next.type = 'button';
   next.className = 'text-btn';
@@ -425,6 +429,12 @@ function sentToPhone(names) {
 }
 $('phoneConnect').onclick = openPhone;
 $('phoneShowQr').onclick = openPhone;
+// Stops the page for phones. The phone keeps its key, so Connect your phone picks up where it left off.
+$('phoneDisconnect').onclick = () => run(async () => {
+  applyPhone(await api.phoneStop());
+  try { localStorage.setItem('flingPhone', '0'); } catch {}
+  notify('Phone disconnected');
+});
 $('phoneSend').onclick = () => run(async () => sentToPhone(await api.phoneChoose()));
 $('phoneText').onclick = () => askLink({ id: 'phone', name: 'your phone' });
 // A new code disconnects the phone, so it takes a second click (a stray double-click can't do it).
@@ -448,7 +458,7 @@ api.onPhone?.((event) => {
   if (event.kind === 'state') return void api.phoneStatus().then(applyPhone).catch(() => {});
   const at = Date.now();
   if (event.kind === 'file') {
-    group.saved = { name: event.name, folder: event.folder, from: 'your phone', at };
+    group.saved = { name: event.name, folder: event.folder, from: 'Your phone', at };
     History.add({ kind: 'file', name: event.name, from: 'Your phone', session: '', sessionId: '', at });
     Library.fresh.add(event.name);
     void Library.refresh();
@@ -471,6 +481,30 @@ try {
 } catch {}
 
 let undoTimer;
+/** A line with addresses that stay blurred until clicked. Rebuilt only when the text changes. */
+function paintSecretLine(box, before, values, after) {
+  const key = [before, ...values, after].join('|');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const parts = [document.createTextNode(before)];
+  values.forEach((value, index) => {
+    if (index) parts.push(document.createTextNode(' or '));
+    const secret = document.createElement('span');
+    secret.className = 'secret';
+    secret.textContent = value;
+    secret.tabIndex = 0;
+    secret.title = 'Click to show';
+    secret.setAttribute('role', 'button');
+    secret.setAttribute('aria-label', 'Show this PC’s address');
+    const reveal = () => { secret.classList.add('shown'); secret.removeAttribute('role'); secret.removeAttribute('title'); secret.setAttribute('aria-label', value); };
+    secret.onclick = reveal;
+    secret.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); reveal(); } };
+    parts.push(secret);
+  });
+  parts.push(document.createTextNode(after));
+  box.replaceChildren(...parts);
+}
+
 function showUndo(message, undo) {
   $('undoText').textContent = message;
   $('undoToast').hidden = false;
@@ -488,7 +522,7 @@ function renderSaved() {
   $('savedName').textContent = saved.name;
   $('savedName').title = saved.name;
   $('savedPath').textContent = saved.folder || '';
-  $('savedFrom').textContent = saved.from ? `from ${saved.from}` : '';
+  $('savedFrom').textContent = saved.from ? `from ${fromLabel(saved.from)}` : '';
   showThumbnail($('savedImage'), $('savedType'), saved);
   if (saved.isFolder) { paintMark($('savedType'), saved.name, 'folder'); $('savedType').dataset.name = ''; }
   $('savedPreview').textContent = saved.isFolder ? 'Open folder' : 'Preview';
@@ -544,7 +578,7 @@ function render() {
   $('pairHint').textContent = state === 'connecting' && group.message ? group.message : 'Reaching the pairing service.';
   const hosting = Boolean(group.code) && lan && addresses.length && group.ws?.url.startsWith('ws://127.0.0.1');
   $('hostAddress').hidden = !hosting;
-  if (hosting) $('hostAddress').textContent = `If someone can’t find it, they can enter ${addresses.join(' or ')} under Connection settings.`;
+  if (hosting) paintSecretLine($('hostAddress'), 'If someone can’t find it, they can enter ', addresses, ' under Connection settings.');
   $('disconnect').hidden = !inRoom;
   const everyone = people();
   $('peopleCount').hidden = !inRoom;

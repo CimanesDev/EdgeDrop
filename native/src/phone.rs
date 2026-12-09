@@ -102,8 +102,11 @@ struct Inner {
     last_seen: Option<Instant>,
     device: String,
     pc: String,
-    /// Bumped when the key changes, so a waiting request from the old phone ends.
+    /// Bumped when the key changes or serving stops, so a waiting request ends.
     epoch: u64,
+    /// Disconnected: the server keeps its port but turns every request away. (Dropping a
+    /// tiny_http server would leave the phone's kept-alive connections hanging.)
+    paused: bool,
 }
 
 pub struct Phone {
@@ -243,6 +246,7 @@ impl Phone {
                 device: String::new(),
                 pc: String::new(),
                 epoch: 0,
+                paused: false,
             }),
             changed: Condvar::new(),
             key_file,
@@ -259,7 +263,7 @@ impl Phone {
     pub fn status(&self, addresses: &[String]) -> Value {
         let inner = self.inner.lock().unwrap();
         let connected = inner.last_seen.is_some_and(|at| at.elapsed() < SEEN);
-        let urls: Vec<String> = match inner.port {
+        let urls: Vec<String> = match inner.port.filter(|_| !inner.paused) {
             Some(port) => addresses
                 .iter()
                 .map(|ip| format!("http://{ip}:{port}/{}/#k={}", path_id(&inner.key), base64url(&inner.key)))
@@ -267,7 +271,7 @@ impl Phone {
             None => Vec::new(),
         };
         json!({
-            "running": inner.port.is_some(),
+            "running": inner.port.is_some() && !inner.paused,
             "connected": connected,
             "device": if connected { inner.device.clone() } else { String::new() },
             "urls": urls,
@@ -292,6 +296,18 @@ impl Phone {
         inner.nonces.clear();
         inner.order.clear();
         inner.last_seen = None;
+        inner.epoch += 1;
+        drop(inner);
+        self.changed.notify_all();
+    }
+
+    /// Disconnects: every request is turned away and the phone shows it can't reach the
+    /// PC. The key stays, so connecting again later picks up with the same phone.
+    pub fn stop(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.paused = true;
+        inner.last_seen = None;
+        inner.uploads.clear();
         inner.epoch += 1;
         drop(inner);
         self.changed.notify_all();
@@ -336,17 +352,26 @@ impl Phone {
 
     /// Starts serving on the local network, if it isn't already. Returns the port.
     pub fn start(self: &Arc<Self>, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<u16, String> {
-        if let Some(port) = self.inner.lock().unwrap().port {
-            return Ok(port);
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(port) = inner.port {
+                inner.paused = false;
+                return Ok(port);
+            }
         }
         let host = if local_only() { "127.0.0.1" } else { "0.0.0.0" };
-        let server = PORTS
-            .clone()
+        // Test runs (local only) use their own ports, so they never meet a real Fling here.
+        let mut ports = if local_only() { 47830..47840 } else { PORTS };
+        let server = ports
             .find_map(|port| tiny_http::Server::http((host, port)).ok())
             .or_else(|| tiny_http::Server::http((host, 0)).ok())
             .ok_or("Could not open a network port for your phone.")?;
         let port = server.server_addr().to_ip().map(|address| address.port()).ok_or("No port.")?;
-        self.inner.lock().unwrap().port = Some(port);
+        {
+            let mut inner = self.inner.lock().unwrap();
+            inner.port = Some(port);
+            inner.paused = false;
+        }
         let on_event = Arc::new(on_event);
         // Tell the app when the phone goes quiet.
         {
@@ -416,6 +441,12 @@ impl Phone {
             .unwrap_or_default();
         let (key, id) = {
             let inner = self.inner.lock().unwrap();
+            // While disconnected the page still loads (and says it can't reach the PC).
+            if inner.paused && *request.method() != tiny_http::Method::Get {
+                drop(inner);
+                let _ = request.respond(plain("Stopped", 503));
+                return;
+            }
             (inner.key, path_id(&inner.key))
         };
         let url = request.url().split(['?', '#']).next().unwrap_or("/").to_string();
@@ -469,6 +500,10 @@ impl Phone {
                             inner.nonces.remove(&old);
                         }
                     }
+                    if inner.paused {
+                        drop(inner);
+                        return respond(request, b"Stopped".to_vec(), "text/plain", 503);
+                    }
                     let was = inner.last_seen.is_some_and(|at| at.elapsed() < SEEN);
                     inner.last_seen = Some(Instant::now());
                     inner.device = device_name(&agent);
@@ -509,7 +544,13 @@ impl Phone {
                         break;
                     }
                     inner = self.changed.wait_timeout(inner, left).unwrap().0;
-                    inner.last_seen = Some(Instant::now());
+                    // A wait ended by Disconnect or New code doesn't count as the phone being here.
+                    if inner.epoch == epoch {
+                        inner.last_seen = Some(Instant::now());
+                    }
+                }
+                if inner.epoch != epoch && inner.paused {
+                    return Err("Fling stopped connecting to phones.".into());
                 }
                 if inner.key != *key {
                     return Err("This code is out of date. Scan the QR code in Fling again.".into());
@@ -723,6 +764,23 @@ mod tests {
         assert_eq!(post(port, &api, &body).0, 409);
         assert_eq!(post(port, &api, &seal(&new_key(), &frame(&json!({"op": "inbox"}), &[]))).0, 401);
         assert_eq!(post(port, "/0123/api", &body).0, 404);
+        // Disconnecting closes the port; connecting again works with the same key. A
+        // phone waiting for news at that moment doesn't count as still connected.
+        let waiting = {
+            let api = api.clone();
+            let body = seal(&key, &frame(&json!({"op": "inbox", "after": 999}), &[]));
+            std::thread::spawn(move || post(port, &api, &body))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        phone.stop();
+        let _ = waiting.join();
+        assert!(!phone.connected());
+        assert_eq!(post(port, &api, &seal(&key, &frame(&json!({"op": "text", "text": "x"}), &[]))).0, 503);
+        assert_eq!(phone.status(&[]).get("running"), Some(&json!(false)));
+        let again = phone.start(|_| {}).unwrap();
+        assert_eq!(again, port);
+        let (code, _) = post(port, &api, &seal(&key, &frame(&json!({"op": "text", "text": "back"}), &[])));
+        assert_eq!(code, 200);
         // A new code ends the old phone.
         phone.forget();
         assert_eq!(post(port, &api, &seal(&key, &frame(&json!({"op": "inbox"}), &[]))).0, 404);
